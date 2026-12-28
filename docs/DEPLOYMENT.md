@@ -19,7 +19,7 @@ This project follows the **"Public Code, Private Config"** 1-repository workflow
 
 ## 2. Initial Production Deployment
 
-1. **Clone the repository on your VPS (Ubuntu 24.04 / 26.04 LTS):**
+1. **Clone the repository on your Linux server:**
    ```bash
    git clone https://github.com/WildanRasiono/Notification-gateway.git notification-gateway
    cd notification-gateway
@@ -51,10 +51,9 @@ This project follows the **"Public Code, Private Config"** 1-repository workflow
    - `./scripts/deploy.sh --no-cache` — rebuild Docker images without layer cache.
    - `BACKUP_DIR=/var/backups/notification-gateway ./scripts/deploy.sh` — override backup destination.
 
-4. **Configure Nginx Reverse Proxy + TLS:**
-   - Copy `nginx/notify.conf.example` to `/etc/nginx/sites-available/notify.example.com` (replace `notify.example.com` with your domain).
-   - Keep `proxy_pass http://127.0.0.1:4100;` and ensure `/admin`, `/api/admin/`, `/docs`, and `/admin/queues` are restricted to your VPN/CGNAT subnet (`allow 100.64.0.0/10; deny all;`).
-   - Issue TLS certificates via Certbot (`sudo certbot --nginx -d notify.example.com`).
+4. **Configure your Reverse Proxy + TLS (Private Config on Host):**
+   - Use `nginx/notify.conf.example` as a starting point in your private server configuration.
+   - Terminate TLS (e.g., via Certbot) and restrict `/admin`, `/api/admin/`, `/docs`, and `/admin/queues` to your own private admin IP/VPN allowlist (`allow <ADMIN_CIDR>; deny all;`).
 
 ---
 

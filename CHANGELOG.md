@@ -32,7 +32,7 @@ Catatan perubahan **Notification Gateway** dari versi awal hingga pembaruan terb
 - **Message Templates & XSS-Safe Rendering:** Project kini dapat menyimpan template pesan (`template_slug`) dengan placeholder `{{variabel}}` untuk WhatsApp dan Email (termasuk HTML yang otomatis di-escape untuk mencegah XSS).
 - **Dukungan Grup WhatsApp (`@g.us`):** Endpoint `/api/v1/notify` dan panel admin kini mendukung pengiriman pesan ke ID grup WhatsApp selain nomor personal.
 - **Notifikasi Terjadwal (`schedule_at`):** Mendukung penjadwalan pengiriman hingga 30 hari ke depan beserta opsi pembatalan dari Admin API.
-- **Lampiran File Aman (Attachments & Anti-SSRF):** Mendukung pengiriman lampiran PDF/gambar via URL HTTPS dengan validasi allowlist MIME, batas ukuran, serta proteksi anti-SSRF (termasuk blokir IP privat, loopback, dan subnet NetBird `100.64.0.0/10`).
+- **Lampiran File Aman (Attachments & Anti-SSRF):** Mendukung pengiriman lampiran PDF/gambar via URL HTTPS dengan validasi allowlist MIME, batas ukuran, serta proteksi anti-SSRF (termasuk blokir IP privat, loopback, dan rentang CGNAT RFC6598).
 - **Konfigurasi SMTP Per-Project:** Setiap project dapat mengatur server SMTP sendiri (terenkripsi AES-256-GCM) dengan validasi host anti-SSRF.
 
 ### Keamanan & Keandalan

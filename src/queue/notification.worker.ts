@@ -209,7 +209,7 @@ export function startNotificationWorkers() {
             channel: "email",
             recipient: env.ADMIN_ALERT_EMAIL,
             subject: "[ALERT] Sesi WhatsApp (WAHA) Terputus",
-            message: `Status sesi WAHA saat ini: ${health.status}. Segera lakukan SSH tunnel ke KVM 2 dan scan ulang QR WhatsApp.`
+            message: `Status sesi WAHA saat ini: ${health.status}. Segera buka Admin Console (/admin) untuk memindai ulang QR WhatsApp.`
           });
           console.warn(`[WAHA Monitor] Alert terkirim ke ${env.ADMIN_ALERT_EMAIL} (status: ${health.status})`);
         } catch (alertErr) {

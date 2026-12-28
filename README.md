@@ -28,9 +28,9 @@ Designed to run reliably on a modest `2 vCPU / 8 GB RAM` VPS with a total contai
 
 ```mermaid
 flowchart LR
-    Client["Client Apps (API)"] -->|"HTTPS (X-API-Key / Bearer)"| Nginx["Nginx Reverse Proxy + TLS"]
-    Admin["Operator Browser (VPN Allowlist)"] -->|"HTTPS (100.64.0.0/10)"| Nginx
-    Nginx -->|"127.0.0.1:4100 -> :4000"| API["gateway-api (Fastify + Admin SPA)"]
+    Client["Client Apps (API)"] -->|"HTTPS (X-API-Key / Bearer)"| Proxy["Reverse Proxy + TLS"]
+    Admin["Operator Browser (Private Allowlist)"] -->|"HTTPS"| Proxy
+    Proxy -->|"Loopback"| API["gateway-api (Fastify + Admin SPA)"]
     API --> PG[("PostgreSQL (Internal Only)")]
     API --> Redis[("Redis AOF + BullMQ (Internal Only)")]
     Redis --> Worker["gateway-worker (BullMQ)"]
@@ -39,7 +39,7 @@ flowchart LR
     Worker -->|"HMAC-SHA256 + Timestamp"| Client
 ```
 
-In production (`docker-compose.prod.yml`), `ngw-postgres`, `ngw-redis`, and `ngw-waha` expose **zero host ports** (`ports: !reset []`). Only `ngw-api` binds to `127.0.0.1:4100`, fronted by Nginx.
+In production (`docker-compose.prod.yml`), `ngw-postgres`, `ngw-redis`, and `ngw-waha` expose **zero host ports** (`ports: !reset []`), and only `ngw-api` binds to a loopback address behind your private reverse proxy configuration.
 
 ---
 
@@ -47,7 +47,7 @@ In production (`docker-compose.prod.yml`), `ngw-postgres`, `ngw-redis`, and `ngw
 
 1. **BullMQ + `Idempotency-Key` over Synchronous Sends:** Decoupling HTTP ingestion from WhatsApp/SMTP I/O keeps API latency predictable (`202 Accepted`), absorbs downstream outages with exponential backoff, and makes client retries safe via 24h Redis idempotency keys.
 2. **WAHA `NOWEB` Engine over `WEBJS`:** `NOWEB` avoids headless Chromium overhead, cutting container RAM usage to ~430–720 MiB within a `1024m` limit and minimizing disk I/O on small VPS instances.
-3. **Centralized Anti-SSRF (`SsrfService`):** Webhook URLs, attachment URLs, and per-project SMTP hosts share a strict validator blocking loopback, RFC1918 private ranges, CGNAT/VPN subnets (`100.64.0.0/10`), cloud metadata IPs, and internal Docker hostnames—enforced both synchronously and after DNS resolution, with streaming byte caps on downloads.
+3. **Centralized Anti-SSRF (`SsrfService`):** Webhook URLs, attachment URLs, and per-project SMTP hosts share a strict validator blocking loopback, RFC1918 private ranges, RFC6598 CGNAT ranges, cloud metadata IPs, and internal Docker hostnames—enforced both synchronously and after DNS resolution, with streaming byte caps on downloads.
 4. **Replay-Protected Outbound Webhooks:** Webhook payloads are signed over `${timestamp}.${raw_body}` and paired with `X-Gateway-Timestamp` so receivers can reject stale replays before timing-safe HMAC verification.
 5. **Separated `ADMIN_SESSION_SECRET` & `APP_ENCRYPTION_KEY`:** Admin session cookie signing (`ngw_admin_session`) uses `ADMIN_SESSION_SECRET` independently of `APP_ENCRYPTION_KEY` (reserved for AES-256-GCM DB column encryption), allowing independent key rotation.
 
@@ -59,7 +59,7 @@ In production (`docker-compose.prod.yml`), `ngw-postgres`, `ngw-redis`, and `ngw
 # 1. Copy environment template and set your local passwords/secrets
 cp .env.example .env
 
-# 2. Start the stack (binds 127.0.0.1 non-standard ports: API :4100, PG :15432, Redis :16379, WAHA :13001)
+# 2. Start the stack (binds 127.0.0.1 loopback ports for local dev)
 docker compose up -d --build
 
 # 3. Apply database migrations

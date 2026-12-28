@@ -9,7 +9,7 @@ Panduan praktis ini menjelaskan cara menyiapkan **Notification Gateway** dari no
 Ikuti 5 langkah berikut setelah stack Docker Compose berjalan:
 
 ### Langkah 1 — Login ke Admin Console (`/admin`)
-1. Buka browser Anda (pastikan terhubung ke jaringan NetBird jika di server produksi) dan akses:
+1. Buka browser Anda (pastikan terhubung ke jaringan admin/VPN privat jika di server produksi) dan akses:
    ```
    https://notify.example.com/admin
    ```
@@ -26,7 +26,7 @@ Ikuti 5 langkah berikut setelah stack Docker Compose berjalan:
 
 ### Langkah 3 — Buat Project & Simpan API Key
 1. Buka menu **Projects & API Keys**, lalu klik **Buat Project**.
-2. Isi nama project (mis. `Helpdesk Internal`) dan pilih preset **Rate Limit**:
+2. Isi nama project (mis. `MyApp`) dan pilih preset **Rate Limit**:
    - **WA Aman (`20/min`)**: untuk nomor WA baru.
    - **Standar Internal (`60/min`)**: untuk OTP, tiket helpdesk, dan operasional harian.
    - **High-Volume Email (`300/min`)**: khusus tenant email bervolume tinggi.
@@ -52,9 +52,9 @@ Ikuti 5 langkah berikut setelah stack Docker Compose berjalan:
 | :--- | :--- | :--- |
 | **Delay WA Anti-Ban** | `WAHA_MIN_DELAY_MS=2500`<br>`WAHA_MAX_DELAY_MS=5000` | Worker WhatsApp berjalan dengan `concurrency: 1` dan menambahkan jeda acak di antara rentang ini setelah setiap pesan berhasil dikirim agar pola pengiriman natural dan aman dari pemblokiran. |
 | **Rate Limit per Use-Case** | • Nomor WA baru: `20/min`<br>• Operasional/OTP: `60/min`<br>• Email Relay khusus: `300/min` | Diatur per project melalui Redis rate limiter. Request yang melewati batas akan ditolak dengan HTTP `429 Too Many Requests`. |
-| **Attachment URL** | • Wajib `https://` publik<br>• Maksimal **10 MB** (`ATTACHMENT_MAX_BYTES=10485760`)<br>• Timeout unduh **10 detik** | MIME type yang diizinkan: `application/pdf`, `image/jpeg`, `image/png`, `image/webp`, `image/gif`. Proteksi anti-SSRF memblokir IP privat, loopback, metadata cloud, subnet NetBird (`100.64.0.0/10`), serta hostname internal Docker (`waha`, `redis`, `postgres`). |
+| **Attachment URL** | • Wajib `https://` publik<br>• Maksimal **10 MB** (`ATTACHMENT_MAX_BYTES=10485760`)<br>• Timeout unduh **10 detik** | MIME type yang diizinkan: `application/pdf`, `image/jpeg`, `image/png`, `image/webp`, `image/gif`. Proteksi anti-SSRF memblokir IP privat, loopback, metadata cloud, rentang CGNAT (RFC6598), serta hostname internal Docker (`waha`, `redis`, `postgres`). |
 | **Penjadwalan (`schedule_at`)** | ISO 8601 dengan offset timezone, maksimal **30 hari** ke depan | Contoh: `2026-12-30T09:00:00+07:00`. Waktu di masa lalu atau `> 30 hari` ditolak `400 Bad Request`. |
-| **Backup & Security** | • Backup PostgreSQL harian (`pg_dump`)<br>• Redis `appendonly yes` (AOF)<br>• Pisahkan `APP_ENCRYPTION_KEY` & `ADMIN_SESSION_SECRET`<br>• Isolasi NetBird `100.64.0.0/10` | Redis AOF menjaga job `scheduled` tetap aman saat container restart. `APP_ENCRYPTION_KEY` digunakan untuk enkripsi AES-256-GCM password SMTP & webhook secret, sedangkan `ADMIN_SESSION_SECRET` khusus untuk menandatangani cookie `ngw_admin_session`. Di Nginx, batasi `/admin`, `/api/admin/`, `/docs`, dan `/admin/queues` hanya untuk IP NetBird. |
+| **Backup & Security** | • Backup PostgreSQL harian (`pg_dump`)<br>• Redis `appendonly yes` (AOF)<br>• Pisahkan `APP_ENCRYPTION_KEY` & `ADMIN_SESSION_SECRET`<br>• Batasi akses `/admin` via VPN/IP allowlist | Redis AOF menjaga job `scheduled` tetap aman saat container restart. `APP_ENCRYPTION_KEY` digunakan untuk enkripsi AES-256-GCM password SMTP & webhook secret, sedangkan `ADMIN_SESSION_SECRET` khusus untuk menandatangani cookie `ngw_admin_session`. Di reverse proxy, batasi `/admin`, `/api/admin/`, `/docs`, dan `/admin/queues` hanya untuk IP/VPN admin Anda. |
 | **Retensi `payload_json`** | `LOG_PAYLOAD_RETENTION_DAYS=14` | Worker menjalankan repeatable job harian untuk mengosongkan `payload_json = NULL` pada log berstatus `sent`/`failed` yang lebih tua dari 14 hari (metadata audit tetap tersimpan). |
 
 ---

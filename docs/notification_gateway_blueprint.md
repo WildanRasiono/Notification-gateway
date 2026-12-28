@@ -1,26 +1,26 @@
 # Technical Blueprint: Multi-Tenant Notification Gateway (v1.2.2 — Hardened Release)
 
-* **Dokumen:** `docs/notification-gateway-blueprint.md`
-* **Target Stack:** Node.js 22 LTS, TypeScript, Fastify, Zod, BullMQ, Redis, PostgreSQL (Prisma), WAHA (`NOWEB`), SMTP Relay (`nodemailer`), React + Vite + Tailwind CSS (Static Admin SPA), Nginx, Docker Compose
-* **Target Infrastruktur:** Hostinger KVM 2 (`2 vCPU`, `8 GB RAM`, `100 GB NVMe`, `8 TB Bandwidth`, Ubuntu 26.04 LTS + NetBird Zero-Exposure `100.64.0.0/10`)
-* **Status:** Siap Eksekusi v1.2 (`@planner`, `@backend`, `@frontend`, `@devops`, `@tester`) — *Baseline v1.1.1 sudah berjalan & terverifikasi di lokal*
+* **Dokumen:** `docs/notification_gateway_blueprint.md`
+* **Target Stack:** Node.js 22 LTS, TypeScript, Fastify, Zod, BullMQ, Redis, PostgreSQL (Prisma), WAHA (`NOWEB`), SMTP Relay (`nodemailer`), React + Vite + Tailwind CSS (Static Admin SPA), Reverse Proxy + TLS, Docker Compose
+* **Target Resource:** `2 vCPU`, `8 GB RAM` (guardrail total `mem_limit` container `< 2.5 GB`)
+* **Status:** Open-Source Architecture & API Contract (v1.2.2)
 
-## 1. Problem Statement & Tujuan Bisnis
+## 1. Problem Statement & Tujuan Sistem
 
 ### Masalah
 
-Perusahaan mengembangkan dan mengelola beberapa aplikasi terpisah (dimulai dari sistem **Helpdesk internal**, serta berbagai landing page, CMS, dan SaaS lainnya) yang semuanya membutuhkan fitur pengiriman notifikasi **WhatsApp** dan **Email**. Setelah versi v1.1.1 berjalan di lokal, muncul 5 kebutuhan operasional nyata agar fungsionalitasnya setara layanan komersial seperti Fonnte untuk penggunaan internal perusahaan:
+Aplikasi modern yang terpisah (seperti sistem tiket/helpdesk, portal web, CMS, maupun SaaS) sering membutuhkan pengiriman notifikasi **WhatsApp** dan **Email** secara terpusat. Tanpa gateway terpusat:
 
-* Isi pesan masih di-hardcode di tiap aplikasi client; mengubah kalimat notifikasi memaksa deploy ulang aplikasi client.
-* Belum mendukung pengiriman terjadwal (*reminder* jatuh tempo / *follow-up*), pengiriman ke **Grup WhatsApp** tim IT, maupun lampiran **PDF/gambar** (invoice/laporan tiket).
-* Jeda kirim WA masih statis (`2500ms`), kurang natural dibanding jeda acak (*random delay*) untuk mitigasi ban.
-* Konfigurasi SMTP masih tunggal di `.env`, sehingga project berbeda belum bisa memakai akun pengirim email sendiri secara mandiri, dan admin membutuhkan tampilan log per project di samping log global.
+* Isi pesan di-hardcode di tiap aplikasi client; mengubah kalimat notifikasi memaksa deploy ulang aplikasi client.
+* Belum mendukung pengiriman terjadwal (*reminder* jatuh tempo / *follow-up*), pengiriman ke **Grup WhatsApp**, maupun lampiran **PDF/gambar**.
+* Jeda kirim WA statis kurang natural dibanding jeda acak (*random delay*) untuk mitigasi ban.
+* Konfigurasi SMTP tunggal di `.env` membatasi multi-tenant yang membutuhkan akun pengirim email sendiri secara mandiri.
 
-### Tujuan Bisnis & Portofolio SWE
+### Tujuan Arsitektur
 
-1. Menyediakan **Notification Gateway** terpusat (WA + Email) yang 100% *self-hosted* di KVM 2 dengan privasi data internal penuh.
-2. Menghadirkan fitur kunci setara Fonnte untuk kebutuhan **transaksional & alert internal** (**Template + Variable**, **Schedule**, **Random Delay**, **WA Group + Attachment URL**, **Per-Project SMTP**, dan **Project Logs + Global Logs**) tanpa menambah container maupun mengorbankan guardrail RAM (`< 2.5 GB`).
-3. Menjaga arsitektur backend/full-stack berstandar produksi (*Clean Architecture*, *Provider Adapter Pattern*, *OpenAPI*, *anti-SSRF*, *automated tests*) sebagai **portofolio Software Engineer (SWE)**.
+1. Menyediakan **Notification Gateway** terpusat (WA + Email) yang 100% *self-hosted* dengan privasi data penuh.
+2. Menghadirkan fitur transaksional & alert penting (**Template + Variable**, **Schedule**, **Random Delay**, **WA Group + Attachment URL**, **Per-Project SMTP**, dan **Project Logs + Global Logs**) dalam batas resource ringan (`< 2.5 GB`).
+3. Menjaga arsitektur backend/full-stack berstandar produksi (*Clean Architecture*, *Provider Adapter Pattern*, *OpenAPI*, *anti-SSRF*, *automated tests*).
 
 ## 2. Scope & Batasan
 
@@ -39,13 +39,13 @@ Perusahaan mengembangkan dan mengelola beberapa aplikasi terpisah (dimulai dari 
 
 * **100% Backward-Compatible API v1:** Request lama `POST /api/v1/notify` tanpa `template_slug`, `schedule_at`, atau `attachment` wajib tetap berjalan identik (`202 Accepted`).
 * **Bukan Broadcast Massal / CSV Blast:** Tidak menyediakan fitur upload CSV atau kirim massal promosi demi menghindari pemblokiran nomor WA.
-* **Inbound WA Webhook & Autoreply Flow Ditunda (v2):** Logika balasan chat / chatbot tetap dipisah 100% ke repositori **Helpdesk AI Chatbot**.
-* **Single WAHA Core Session & Admin Auth:** Tetap menggunakan 1 container WAHA Core (`default` session, `mem_limit: 1024m`) dan proteksi NetBird (`100.64.0.0/10`) + autentikasi admin berbasis **HttpOnly Signed Session Cookie (`ngw_admin_session`)** via halaman login `/admin` (menggantikan pop-up Basic Auth di browser, sementara header Basic Auth tetap didukung untuk CLI/automation; `/docs` dan `/admin/queues` menerima session cookie yang sama). Tidak menambah container baru atau tabel multi-user RBAC kompleks di v1.2.
+* **Inbound WA Webhook & Autoreply Flow Ditunda (v2):** Logika balasan chat / chatbot tetap dipisah dari gateway pengiriman ini.
+* **Single WAHA Core Session & Admin Auth:** Menggunakan 1 container WAHA Core (`default` session, `mem_limit: 1024m`) dan proteksi jaringan admin + autentikasi admin berbasis **HttpOnly Signed Session Cookie (`ngw_admin_session`)** via halaman login `/admin` (menggantikan pop-up Basic Auth di browser, sementara header Basic Auth tetap didukung untuk CLI/automation; `/docs` dan `/admin/queues` menerima session cookie yang sama). Tidak menambah container baru atau tabel multi-user RBAC kompleks di v1.2.
 * **Zero Public Container Exposure:** Container `postgres`, `redis`, dan `waha` tetap terisolasi di internal Docker network.
 
 ## 3. Acceptance Criteria
 
-Kriteria verifikasi wajib untuk `@tester` dan `@planner` (melengkapi 11 kriteria v1.1.1):
+Kriteria verifikasi wajib sistem:
 
 1. **Regresi Baseline v1.1.1:** Seluruh alur publik (`401`, `400`, `202 < 200ms`, `429`, `Idempotency-Key`), WAHA QR Proxy, dan Outbound Webhook HMAC tetap lulus tanpa regresi.
 2. **Template & Variable Substitution:**
@@ -58,27 +58,27 @@ Kriteria verifikasi wajib untuk `@tester` dan `@planner` (melengkapi 11 kriteria
    * Worker WA menggunakan jeda acak inklusif antara `WAHA_MIN_DELAY_MS` dan `WAHA_MAX_DELAY_MS` (terverifikasi lewat unit test dan log durasi jeda).
 5. **WhatsApp Group & Attachment Security:**
    * `recipient` berformat `120363...@g.us` lolos validasi WA dan diteruskan ke WAHA; `GET /api/admin/waha/groups` mengembalikan daftar grup aktif.
-   * `attachment.url` yang memakai `http://`, IP privat/loopback/NetBird, hostname Docker (`waha`, `redis`), MIME type di luar allowlist, atau ukuran `> 10 MB` wajib ditolak (`400` / gagal validasi SSRF).
+   * `attachment.url` yang memakai `http://`, IP privat/loopback/CGNAT, hostname Docker (`waha`, `redis`), MIME type di luar allowlist, atau ukuran `> 10 MB` wajib ditolak (`400` / gagal validasi SSRF).
 6. **Per-Project SMTP & Fallback:**
    * Project dengan konfigurasi SMTP sendiri mengirim email memakai kredensial terdekripsi milik project tersebut (host privat/loopback ditolak); project tanpa konfigurasi SMTP otomatis memakai SMTP global `.env`.
    * `POST /api/admin/projects/:id/test-smtp` memverifikasi koneksi SMTP tanpa mengirim email spam.
 7. **Project Logs, Global Logs & Full Retry:**
    * Halaman Detail Project menampilkan log khusus `project_id` tersebut; menu Global Logs menampilkan seluruh project.
    * Klik **Retry** pada log `failed` (termasuk email HTML atau pesan > 500 karakter) mengirim ulang isi pesan utuh dari `payload_json`.
-8. **Resource Guardrail KVM 2:** Total `mem_limit` stack tetap **`~2.30 GB`** (`< 2.5 GB`) tanpa container tambahan.
+8. **Resource Guardrail:** Total `mem_limit` stack tetap **`~2.30 GB`** (`< 2.5 GB`) tanpa container tambahan.
 
 ## 4. System Design, ERD & API Contract
 
 ### 4.1 Arsitektur Komponen (v1.2)
 
 ```
-[Helpdesk / Landing Page / SaaS]               [Admin Browser (via NetBird wt0)]
-        │  HTTPS (X-API-Key)                           │  HTTPS (100.64.0.0/10 + Admin Auth)
+[Client Apps]                                 [Admin Browser (Private Allowlist)]
+        │  HTTPS (X-API-Key / Bearer)                  │  HTTPS (Session Cookie / Auth)
         ▼                                              ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
-│                Nginx Reverse Proxy + TLS (notify.domain.com)                │
+│                Reverse Proxy + TLS (notify.example.com)                     │
 │  • Public : /api/v1/*, /health                                              │
-│  • NetBird: /admin (Static SPA), /api/admin/*, /docs, /admin/queues         │
+│  • Private: /admin (Static SPA), /api/admin/*, /docs, /admin/queues         │
 └───────────────────────────────┬─────────────────────────────────────────────┘
                                 ▼
                    [Gateway API - Fastify (:4000)]
@@ -192,7 +192,7 @@ notification-gateway/
 
 * **Aturan Validasi:** Wajib menyertakan salah satu dari `message` **atau** `template_slug`. Jika `schedule_at` diisi, respon `202 Accepted` mengembalikan `status: "scheduled"` dan `scheduled_at`.
 
-#### B. Admin Dashboard API Tambahan v1.2 (`/api/admin/*` — Khusus NetBird + Admin Auth)
+#### B. Admin Dashboard API Tambahan v1.2 (`/api/admin/*` — Khusus Private Allowlist + Admin Auth)
 
 *(Melengkapi 10 endpoint Admin API v1.1.1)*
 
@@ -229,13 +229,13 @@ Jika `webhook_url` dikonfigurasi pada project, worker mengirim `POST` JSON denga
   * `X-Gateway-Timestamp: <unix_epoch_seconds>`
   * `X-Gateway-Signature: sha256=<hmac_sha256_hex(timestamp + "." + raw_body, webhook_secret)>`
 
-## 5. Kebutuhan Infrastruktur & Deployment (untuk `@devops`)
+## 5. Kebutuhan Infrastruktur & Deployment
 
-### 5.1 DNS, Reverse Proxy & Isolasi NetBird
+### 5.1 Reverse Proxy & Isolasi
 
-* Tetap mengikuti baseline v1.1.1: hanya `/api/v1/` dan `/health` terbuka publik; `/admin`, `/api/admin/`, `/docs`, dan `/admin/queues` terkunci pada `allow 100.64.0.0/10; deny all;` di Nginx.
+* Hanya `/api/v1/` dan `/health` terbuka publik; `/admin`, `/api/admin/`, `/docs`, dan `/admin/queues` dibatasi pada reverse proxy menggunakan allowlist IP/VPN privat Anda (`allow <ADMIN_CIDR>; deny all;`).
 
-### 5.2 Anggaran Resource Docker Compose (KVM 2 — 8 GB RAM)
+### 5.2 Anggaran Resource Docker Compose (Guardrail < 2.5 GB RAM)
 
 | Service | `mem_limit` | Catatan |
 | :--- | :--- | :--- |
@@ -244,7 +244,7 @@ Jika `webhook_url` dikonfigurasi pada project, worker mengirim `POST` JSON denga
 | `waha` | `1024m` | Engine `NOWEB`, `WHATSAPP_START_SESSION=default`, internal network only |
 | `postgres` | `512m` | `projects`, `message_templates`, & `notification_logs` |
 | `redis` | `256m` | `appendonly yes` (menyimpan antrean aktif & delayed/scheduled jobs) |
-| **Total Maksimal** | **`~2.30 GB`** | Tetap menyisakan `> 5.5 GB` RAM lega di KVM 2 |
+| **Total Maksimal** | **`~2.30 GB`** | Guardrail RAM tetap di bawah `2.5 GB` |
 
 ### 5.3 Daftar Variabel Environment Baru di `.env.example` (Tanpa Nilai Rahasia)
 
@@ -269,7 +269,7 @@ LOG_PAYLOAD_RETENTION_DAYS=14
 
 | Risiko / Edge Case | Dampak | Mitigasi & Rollback |
 | :--- | :--- | :--- |
-| **SSRF / File Bomb via `attachment.url`** | Worker mengunduh file raksasa (OOM) atau mengakses layanan internal Docker | Terapkan `SsrfService` (`https://` only, DNS check blokir IP privat/loopback/NetBird, `redirect: 'error'`), cek `Content-Length` & streaming byte cap `10 MB`, serta allowlist MIME type. |
+| **SSRF / File Bomb via `attachment.url`** | Worker mengunduh file raksasa (OOM) atau mengakses layanan internal Docker | Terapkan `SsrfService` (`https://` only, DNS check blokir IP privat/loopback/CGNAT, `redirect: 'error'`), cek `Content-Length` & streaming byte cap `10 MB`, serta allowlist MIME type. |
 | **SSRF / Salah Kredensial di Per-Project SMTP** | Worker mencoba koneksi ke port internal atau gagal mengirim email project | Tolak `smtp_host` yang mengarah ke IP privat/loopback/Docker internal; sediakan tombol **Test SMTP** (`transporter.verify()`) sebelum simpan, dan tampilkan error jelas di `notification_logs`. |
 | **Template Injection / XSS pada Email HTML** | Variabel user merusak layout atau menyisipkan skrip di email | Escape karakter HTML (`&`, `<`, `>`, `"`, `'`) secara otomatis pada nilai `variables` saat merender `html_template`. |
 | **Job Terjadwal Hilang Saat Redis Restart** | Pesan `scheduled` tidak terkirim pada waktunya | Redis wajib mengaktifkan `appendonly yes` (AOF) dengan volume persisten agar delayed jobs BullMQ aman melewati restart VPS. |

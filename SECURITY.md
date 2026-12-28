@@ -22,7 +22,7 @@ When self-hosting this gateway in production, follow these mandatory guardrails:
    - Bind `gateway-api` strictly to loopback (`127.0.0.1:4100:4000`) behind a TLS-terminating reverse proxy (e.g., Nginx).
 
 2. **Admin & Observability Isolation**
-   - Restrict `/admin`, `/api/admin/`, `/docs`, and `/admin/queues` at the reverse proxy layer using a VPN/private subnet allowlist (e.g., NetBird `100.64.0.0/10` or WireGuard) paired with `deny all;`.
+   - Restrict `/admin`, `/api/admin/`, `/docs`, and `/admin/queues` at your reverse proxy layer using a private IP/VPN allowlist paired with `deny all;`.
    - Never expose `/admin/queues` or `/docs` to the public internet.
 
 3. **Secret Management & Rotation**
