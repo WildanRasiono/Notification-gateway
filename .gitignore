@@ -1,0 +1,34 @@
+# Dependencies & Build Artifacts
+node_modules/
+dist/
+*.tsbuildinfo
+coverage/
+
+# Environment & Secrets (Public Code, Private Config)
+.env
+.env.*
+!.env.example
+
+# Reverse Proxy Configs (keep *.example only)
+nginx/*.conf
+!nginx/*.conf.example
+deploy/*.conf
+!deploy/*.conf.example
+
+# Backups, Dumps & Logs
+backups/
+*.sql
+*.sql.gz
+*.log
+
+# Runtime Sessions & Data
+.waha/
+sessions/
+data/
+
+# Local Scripts & OS/Agent Artifacts
+*.local.sh
+.DS_Store
+.agents/
+graphify-out/
+anti-slop/

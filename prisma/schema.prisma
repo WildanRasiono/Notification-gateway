@@ -1,0 +1,99 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum NotificationChannel {
+  whatsapp
+  email
+}
+
+enum NotificationStatus {
+  queued
+  processing
+  sent
+  failed
+  scheduled
+  cancelled
+}
+
+enum WebhookStatus {
+  none
+  delivered
+  failed
+}
+
+model Project {
+  id               String            @id @default(uuid()) @db.Uuid
+  name             String            @db.VarChar(100)
+  apiKeyPrefix     String            @map("api_key_prefix") @db.VarChar(12)
+  apiKeyHash       String            @unique @map("api_key_hash") @db.VarChar(64)
+  rateLimitPerMin  Int               @default(30) @map("rate_limit_per_min")
+  isActive         Boolean           @default(true) @map("is_active")
+  webhookUrl       String?           @map("webhook_url") @db.VarChar(500)
+  webhookSecretEnc String?           @map("webhook_secret_enc") @db.Text
+  smtpHost         String?           @map("smtp_host") @db.VarChar(255)
+  smtpPort         Int?              @map("smtp_port")
+  smtpSecure       Boolean           @default(false) @map("smtp_secure")
+  smtpUser         String?           @map("smtp_user") @db.VarChar(255)
+  smtpPassEnc      String?           @map("smtp_pass_enc") @db.Text
+  smtpFromName     String?           @map("smtp_from_name") @db.VarChar(120)
+  smtpFromEmail    String?           @map("smtp_from_email") @db.VarChar(255)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  logs             NotificationLog[]
+  templates        MessageTemplate[]
+
+  @@map("projects")
+}
+
+model MessageTemplate {
+  id              String              @id @default(uuid()) @db.Uuid
+  projectId       String              @map("project_id") @db.Uuid
+  slug            String              @db.VarChar(80)
+  name            String              @db.VarChar(120)
+  channel         NotificationChannel
+  subjectTemplate String?             @map("subject_template") @db.VarChar(255)
+  bodyTemplate    String              @map("body_template") @db.Text
+  htmlTemplate    String?             @map("html_template") @db.Text
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, slug])
+  @@index([projectId])
+  @@map("message_templates")
+}
+
+model NotificationLog {
+  id             String              @id @default(uuid()) @db.Uuid
+  projectId      String              @map("project_id") @db.Uuid
+  idempotencyKey String?             @map("idempotency_key") @db.VarChar(128)
+  channel        NotificationChannel
+  provider       String              @db.VarChar(30)
+  recipient      String              @db.VarChar(255)
+  subject        String?             @db.VarChar(255)
+  messagePreview String              @map("message_preview") @db.VarChar(500)
+  status         NotificationStatus  @default(queued)
+  webhookStatus  WebhookStatus       @default(none) @map("webhook_status")
+  attempts       Int                 @default(0)
+  errorMessage   String?             @map("error_message") @db.Text
+  templateSlug   String?             @map("template_slug") @db.VarChar(80)
+  scheduledAt    DateTime?           @map("scheduled_at") @db.Timestamptz(6)
+  payloadJson    Json?               @map("payload_json")
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  sentAt         DateTime?           @map("sent_at") @db.Timestamptz(6)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
+
+  @@unique([projectId, idempotencyKey])
+  @@index([projectId])
+  @@index([status])
+  @@index([createdAt])
+  @@map("notification_logs")
+}

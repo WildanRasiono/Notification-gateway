@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Typecheck, Build, Test & Compose Lint
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+
+      - name: Install backend dependencies
+        run: npm ci
+
+      - name: Install frontend dependencies
+        run: npm --prefix web ci
+
+      - name: Generate Prisma Client
+        run: npx prisma generate
+
+      - name: Typecheck & build backend
+        run: npm run typecheck && npm run build
+
+      - name: Typecheck & build frontend
+        run: npx --prefix web tsc -b --noEmit && npm --prefix web run build
+
+      - name: Run unit & integration tests
+        run: npm test
+
+      - name: Validate deploy script syntax
+        run: bash -n scripts/deploy.sh
+
+      - name: Validate production Docker Compose config
+        env:
+          POSTGRES_PASSWORD: ci_dummy_postgres_password
+          REDIS_PASSWORD: ci_dummy_redis_password
+          WAHA_API_KEY: ci_dummy_waha_key
+          ADMIN_BASIC_PASS: ci_dummy_admin_password
+          APP_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          ADMIN_SESSION_SECRET: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
+        run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q

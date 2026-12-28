@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  --bg: #f6f4ef;
+  --surface: #ffffff;
+  --surface-subtle: #ece8df;
+  --surface-hover: #e5e0d5;
+  --ink: #181715;
+  --ink-muted: #524e47;
+  --border-subtle: #d8d2c6;
+  --border-strong: #767065;
+  --accent: #0f766e;
+  --accent-hover: #115e59;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6f4f1;
+  --accent-soft-ink: #0f5c56;
+  --ok-bg: #d1fae5;
+  --ok-ink: #065f46;
+  --ok-border: #6ee7b7;
+  --warn-bg: #fef3c7;
+  --warn-ink: #78350f;
+  --warn-border: #d97706;
+  --err-bg: #ffe4e6;
+  --err-ink: #9f1239;
+  --err-border: #e11d48;
+  --retry-bg: #fbbf24;
+  --retry-hover: #f59e0b;
+  --retry-ink: #181715;
+  --focus: #0f766e;
+  --code-bg: #1b1a17;
+  --code-ink: #f4f1ea;
+  --backdrop: rgba(24, 23, 21, 0.55);
+}
+
+[data-theme="dark"] {
+  --bg: #121210;
+  --surface: #1b1a17;
+  --surface-subtle: #24231f;
+  --surface-hover: #2d2b26;
+  --ink: #f4f1ea;
+  --ink-muted: #b5afa4;
+  --border-subtle: #2f2d28;
+  --border-strong: #7e786e;
+  --accent: #2dd4bf;
+  --accent-hover: #5eead4;
+  --accent-ink: #0c1917;
+  --accent-soft: #132c28;
+  --accent-soft-ink: #5eead4;
+  --ok-bg: #064e3b;
+  --ok-ink: #a7f3d0;
+  --ok-border: #10b981;
+  --warn-bg: #451a03;
+  --warn-ink: #fde68a;
+  --warn-border: #f59e0b;
+  --err-bg: #4c0519;
+  --err-ink: #fecdd3;
+  --err-border: #fb7185;
+  --retry-bg: #fbbf24;
+  --retry-hover: #fcd34d;
+  --retry-ink: #181715;
+  --focus: #2dd4bf;
+  --code-bg: #0e0e0c;
+  --code-ink: #e7e3d8;
+  --backdrop: rgba(0, 0, 0, 0.72);
+}
+
+@layer base {
+  body {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
+
+  code,
+  pre,
+  .font-mono {
+    font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+
+  a[href],
+  button:not(:disabled),
+  summary,
+  select:not(:disabled),
+  label[for],
+  input[type="checkbox"]:not(:disabled),
+  input[type="radio"]:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"] {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled,
+  input:disabled,
+  textarea:disabled,
+  [aria-disabled="true"] {
+    cursor: not-allowed;
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
