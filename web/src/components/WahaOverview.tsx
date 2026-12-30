@@ -15,6 +15,8 @@ export function WahaOverview({ onOpenQuickStart }: WahaOverviewProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [groups, setGroups] = useState<WahaGroup[]>([]);
+  const [groupSearch, setGroupSearch] = useState("");
+  const [subTab, setSubTab] = useState<"sessions" | "groups">("sessions");
   const [groupsLoading, setGroupsLoading] = useState(false);
   const [groupsError, setGroupsError] = useState<string | null>(null);
   const [groupsLoadedOnce, setGroupsLoadedOnce] = useState(false);
@@ -105,8 +107,46 @@ export function WahaOverview({ onOpenQuickStart }: WahaOverviewProps) {
     !initialLoading &&
     (status?.status !== "WORKING" || projectCount === 0);
 
+  const filteredGroups = groups.filter((g) => {
+    const q = groupSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (g.name || "").toLowerCase().includes(q) || g.id.toLowerCase().includes(q);
+  });
+
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
+    <div className="space-y-6">
+      {/* Sub-tabs: Sesi & Multi-Device vs Daftar Grup */}
+      <div role="tablist" aria-label="Bagian WAHA" className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "sessions"}
+          onClick={() => setSubTab("sessions")}
+          className={`min-h-11 rounded-md border px-4 text-sm font-semibold transition-colors ${
+            subTab === "sessions"
+              ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+          }`}
+        >
+          Sesi &amp; Multi-Device Pool
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={subTab === "groups"}
+          onClick={() => setSubTab("groups")}
+          className={`min-h-11 rounded-md border px-4 text-sm font-semibold transition-colors ${
+            subTab === "groups"
+              ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]"
+              : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+          }`}
+        >
+          Daftar Grup WA {groups.length > 0 ? `(${groups.length})` : ""}
+        </button>
+      </div>
+
+      {subTab === "sessions" ? (
+        <div className="grid gap-6 lg:grid-cols-12">
       {showQuickStartPrompt && (
         <div className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-[var(--border-strong)] bg-[var(--surface-subtle)] p-4 lg:col-span-12">
           <div className="min-w-0">
@@ -256,26 +296,37 @@ export function WahaOverview({ onOpenQuickStart }: WahaOverviewProps) {
 
       {/* Multi-Device WA Pool Manager */}
       <WaDevicePoolPanel />
-
-      {/* Bottom: Active WhatsApp Groups */}
-      <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] p-6 lg:col-span-12">
+        </div>
+      ) : (
+      /* Tab 2: Active WhatsApp Groups with Live Search */
+      <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] p-6">
         <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] pb-4">
           <div>
             <h2 className="text-base font-semibold text-[var(--ink)]">
               Daftar Grup WhatsApp Aktif
             </h2>
             <p className="mt-0.5 text-sm text-[var(--ink-muted)]">
-              Salin Group ID (@g.us) untuk mengirim notifikasi ke grup melalui API atau Test Playground.
+              Cari dan salin Group ID (@g.us) untuk mengirim notifikasi ke grup melalui API atau Test Playground.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => void fetchGroups()}
-            disabled={groupsLoading}
-            className="min-h-11 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-50"
-          >
-            {groupsLoading ? "Memuat..." : groupsLoadedOnce ? "Refresh Grup" : "Muat Grup"}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="search"
+              aria-label="Cari nama atau ID grup WhatsApp"
+              value={groupSearch}
+              onChange={(e) => setGroupSearch(e.target.value)}
+              placeholder="Cari nama atau ID grup..."
+              className="min-h-11 w-56 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
+            />
+            <button
+              type="button"
+              onClick={() => void fetchGroups()}
+              disabled={groupsLoading}
+              className="min-h-11 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-4 py-2 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-50"
+            >
+              {groupsLoading ? "Memuat..." : groupsLoadedOnce ? "Refresh Grup" : "Muat Grup"}
+            </button>
+          </div>
         </div>
 
         {groupsError && (
@@ -293,17 +344,19 @@ export function WahaOverview({ onOpenQuickStart }: WahaOverviewProps) {
           </p>
         )}
 
-        {!groupsLoading && !groupsError && groups.length === 0 && (
+        {!groupsLoading && !groupsError && filteredGroups.length === 0 && (
           <p className="mt-4 text-sm text-[var(--ink-muted)]">
             {groupsLoadedOnce
-              ? "Tidak ada grup WhatsApp yang ditemukan pada sesi ini."
+              ? groupSearch.trim()
+                ? `Tidak ada grup yang cocok dengan "${groupSearch}".`
+                : "Tidak ada grup WhatsApp yang ditemukan pada sesi ini."
               : "Belum ada daftar grup yang dimuat. Pastikan sesi berstatus WORKING lalu klik \"Muat Grup\"."}
           </p>
         )}
 
-        {!groupsLoading && groups.length > 0 && (
+        {!groupsLoading && filteredGroups.length > 0 && (
           <ul className="mt-4 divide-y divide-[var(--border-subtle)] rounded-md border border-[var(--border-subtle)]">
-            {groups.map((group) => (
+            {filteredGroups.map((group) => (
               <li
                 key={group.id}
                 className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 transition-colors hover:bg-[var(--surface-subtle)]"
@@ -321,13 +374,14 @@ export function WahaOverview({ onOpenQuickStart }: WahaOverviewProps) {
                   onClick={() => copyGroupId(group.id)}
                   className="min-h-11 shrink-0 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)]"
                 >
-                  {copiedGroupId === group.id ? "Tersalin" : "Salin ID"}
+                  {copiedGroupId === group.id ? "Tersalin ✓" : "Salin ID"}
                 </button>
               </li>
             ))}
           </ul>
         )}
       </section>
+      )}
     </div>
   );
 }

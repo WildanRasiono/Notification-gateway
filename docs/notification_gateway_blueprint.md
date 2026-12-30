@@ -282,6 +282,7 @@ LOG_PAYLOAD_RETENTION_DAYS=14
 ### Versi 1.4.0 (2026-12-30) — Hybrid Multi-Device WA Pool
 * **Tabel `wa_devices` & Worker Pool Router:** Mendukung 1–2+ nomor WA dengan role `ALL`, `INTERNAL` (prioritas `high`/OTP), `CLIENT_POOL` (LRU round-robin + failover), dan `DEDICATED` (khusus 1 project), kuota per-jam/per-hari per device, serta fallback otomatis ke `.env` bila pool kosong.
 * **Opsional Dual WAHA Core (`--profile multi-wa`):** Service `waha-secondary` opsional di Docker Compose (zero host exposure di produksi) + panel manajemen & scan QR multi-device di Admin Console (`/admin`).
+* **Hardening Login & Polish UI Flat Design:** Revokasi sesi server-side Redis (`jti` + `POST /api/admin/auth/logout-all`), rate limit Basic Auth (`ADMIN_ALLOW_BASIC_AUTH`), dukungan **2FA TOTP opsional** (`ADMIN_TOTP_SECRET`), kontras dot/border terverifikasi WCAG 2.x, sidebar 1-baris scrollable, *Interactive API Snippet Builder*, dan sub-tab + live search grup WA.
 
 ### Versi 1.3.0 (2026-12-30) — P0 Delivery Controls & Security Audit Hardening
 * **P0 Public API & Worker Controls:** Menambahkan `priority` (`high` / `normal` / `low`), per-project **Quiet Hours** (`quiet_hours_enabled`, `quiet_hours_start`, `quiet_hours_end`, `quiet_hours_tz` + `bypass_quiet_hours`), kuota WA per-jam/per-hari (`WAHA_MAX_PER_HOUR`, `WAHA_MAX_PER_DAY`) dengan auto-defer, `POST /api/v1/notify/batch` (maks 50 item), dan `GET /api/v1/status`.

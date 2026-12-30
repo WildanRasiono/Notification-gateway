@@ -250,90 +250,76 @@ export default function App() {
   };
 
   const renderNavContent = () => (
-    <div className="flex h-full flex-col justify-between">
-      <div>
-        <div className="border-b border-[var(--border-subtle)] px-5 py-5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="font-mono text-sm font-semibold tracking-tight text-[var(--ink)]">
-              NOTIFY // GW
-            </span>
-            <span className="rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
-              v1.4.0
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-[var(--ink-muted)]">Multi-Tenant Dispatch Console</p>
+    <div className="flex h-full flex-col">
+      <div className="shrink-0 border-b border-[var(--border-subtle)] px-5 py-4">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-sm font-semibold tracking-tight text-[var(--ink)]">
+            NOTIFY // GW
+          </span>
+          <span className="rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--ink-muted)]">
+            v1.4.0
+          </span>
         </div>
-
-        <nav aria-label="Navigasi utama" className="space-y-6 px-3 py-5">
-          {NAV_GROUPS.map((section) => (
-            <div key={section.group}>
-              <div className="mb-2 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                {section.group}
-              </div>
-              <ul className="space-y-1">
-                {section.items.map((item) => {
-                  const active = tab === item.id;
-                  return (
-                    <li key={item.id}>
-                      <button
-                        type="button"
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => selectTab(item.id)}
-                        className={`relative flex min-h-11 w-full flex-col items-start justify-center rounded-md px-3 py-2 text-left transition-colors ${
-                          active
-                            ? "bg-[var(--accent-soft)] text-[var(--accent-soft-ink)]"
-                            : "text-[var(--ink)] hover:bg-[var(--surface-hover)]"
-                        }`}
-                      >
-                        {active && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute inset-y-1.5 left-0 w-1 rounded-r bg-[var(--accent)]"
-                          />
-                        )}
-                        <span className="flex items-center gap-2.5">
-                          <NavIcon id={item.id} />
-                          <span className={`text-sm ${active ? "font-semibold" : "font-medium"}`}>
-                            {item.label}
-                          </span>
-                        </span>
-                        <span className="pl-[26px] text-xs text-[var(--ink-muted)]">{item.hint}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
-        </nav>
+        <p className="mt-1 text-xs text-[var(--ink-muted)]">Multi-Tenant Dispatch Console</p>
       </div>
 
-      <div className="space-y-2 border-t border-[var(--border-subtle)] p-4">
-        <button
-          type="button"
-          onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
-          aria-pressed={theme === "dark"}
-          className="flex min-h-11 w-full items-center justify-between rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 py-2 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)]"
-        >
-          <span>Tema Tampilan</span>
-          <span className="font-mono text-xs uppercase text-[var(--ink-muted)]">
-            {theme === "dark" ? "Dark" : "Light"}
-          </span>
-        </button>
+      <nav aria-label="Navigasi utama" className="flex-1 space-y-5 overflow-y-auto px-3 py-4">
+        {NAV_GROUPS.map((section) => (
+          <div key={section.group}>
+            <div className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+              {section.group}
+            </div>
+            <ul className="space-y-1">
+              {section.items.map((item) => {
+                const active = tab === item.id;
+                return (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      aria-current={active ? "page" : undefined}
+                      onClick={() => selectTab(item.id)}
+                      title={item.hint}
+                      className={`relative flex min-h-11 w-full items-center gap-2.5 rounded-md px-3 py-2 text-left transition-colors active:translate-y-[0.5px] ${
+                        active
+                          ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-soft-ink)]"
+                          : "font-medium text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-y-1.5 left-0 w-1 rounded-r bg-[var(--accent)]"
+                        />
+                      )}
+                      <NavIcon id={item.id} />
+                      <span className="truncate text-sm">{item.label}</span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <div className="shrink-0 space-y-2 border-t border-[var(--border-subtle)] p-3.5">
+        <div className="flex items-center justify-between px-1 text-xs text-[var(--ink-muted)]">
+          <span>Admin</span>
+          <span className="font-mono font-semibold text-[var(--ink)]">{authUser.username}</span>
+        </div>
         <button
           type="button"
           disabled={loggingOut}
           onClick={() => void handleLogout()}
-          className="flex min-h-11 w-full items-center justify-between rounded-md border border-[var(--err-border)] bg-[var(--err-bg)] px-3.5 py-2 text-sm font-semibold text-[var(--err-ink)] transition-opacity hover:opacity-90 disabled:opacity-50"
+          className="flex min-h-11 w-full items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--ink)] transition-colors hover:border-[var(--err-border)] hover:bg-[var(--err-bg)] hover:text-[var(--err-ink)] disabled:opacity-50"
         >
-          <span>{loggingOut ? "Keluar..." : "Logout"}</span>
-          <span className="font-mono text-xs text-[var(--err-ink)]">{authUser.username}</span>
+          {loggingOut ? "Keluar..." : "Logout"}
         </button>
         <button
           type="button"
           disabled={loggingOut}
           onClick={() => void handleLogoutAll()}
-          className="flex min-h-11 w-full items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] disabled:opacity-50"
+          className="flex min-h-9 w-full items-center justify-center rounded-md px-2 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] disabled:opacity-50"
         >
           Logout Semua Perangkat
         </button>
@@ -343,6 +329,13 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--ink)] lg:flex">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-[var(--accent)] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[var(--accent-ink)]"
+      >
+        Langsung ke konten utama
+      </a>
+
       {/* Desktop Left Rail */}
       <aside className="hidden w-64 shrink-0 border-r border-[var(--border-subtle)] bg-[var(--surface)] lg:block">
         <div className="sticky top-0 h-screen">{renderNavContent()}</div>
@@ -430,12 +423,12 @@ export default function App() {
                 : "border-[var(--err-border)] bg-[var(--err-bg)] text-[var(--err-ink)]";
 
               const dotColor = isWorking
-                ? "bg-[var(--ok-border)]"
+                ? "bg-[var(--ok-dot)]"
                 : isScanQr
-                ? "bg-[var(--warn-border)]"
+                ? "bg-[var(--warn-dot)] motion-safe:animate-pulse"
                 : rawStatus === "CHECKING"
                 ? "bg-[var(--ink-muted)]"
-                : "bg-[var(--err-border)]";
+                : "bg-[var(--err-dot)]";
 
               const labelText = isWorking
                 ? "WAHA: WORKING"
@@ -446,21 +439,33 @@ export default function App() {
                 : "WAHA: FAILED";
 
               return (
-                <button
-                  type="button"
-                  onClick={() => selectTab("overview")}
-                  title="Buka halaman Sesi WAHA & QR"
-                  className={`inline-flex min-h-11 items-center gap-2 rounded-sm border px-3 py-1.5 font-mono text-xs font-semibold transition-opacity hover:opacity-85 ${pillStyle}`}
-                >
-                  <span aria-hidden="true" className={`h-2 w-2 rounded-full ${dotColor}`} />
-                  <span>{labelText}</span>
-                </button>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setTheme((prev) => (prev === "dark" ? "light" : "dark"))}
+                    aria-pressed={theme === "dark"}
+                    aria-label={`Ganti tema ke mode ${theme === "dark" ? "terang" : "gelap"}`}
+                    className="hidden min-h-11 items-center gap-2 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 font-mono text-xs uppercase text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)] lg:inline-flex"
+                  >
+                    <span>Tema:</span>
+                    <span className="font-semibold">{theme === "dark" ? "Dark" : "Light"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => selectTab("overview")}
+                    title="Buka halaman Sesi WAHA & QR"
+                    className={`inline-flex min-h-11 items-center gap-2 rounded-md border px-3 py-1.5 font-mono text-xs font-semibold transition-opacity hover:opacity-85 ${pillStyle}`}
+                  >
+                    <span aria-hidden="true" className={`h-2.5 w-2.5 rounded-full ${dotColor}`} />
+                    <span>{labelText}</span>
+                  </button>
+                </div>
               );
             })()}
           </div>
         </div>
 
-        <main className="mx-auto max-w-6xl px-6 py-7 lg:px-10">
+        <main id="main-content" className="mx-auto max-w-6xl px-6 py-7 lg:px-10">
           {tab === "quickstart" && <QuickStartGuide onNavigate={(next) => selectTab(next)} />}
           {tab === "overview" && (
             <WahaOverview onOpenQuickStart={() => selectTab("quickstart")} />

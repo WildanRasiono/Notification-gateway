@@ -2,65 +2,71 @@
 
 :root,
 [data-theme="light"] {
-  --bg: #f6f4ef;
+  --bg: #f1eee7;
   --surface: #ffffff;
-  --surface-subtle: #ece8df;
-  --surface-hover: #e5e0d5;
+  --surface-subtle: #eae5dc;
+  --surface-hover: #e2dcd0;
   --ink: #181715;
-  --ink-muted: #524e47;
-  --border-subtle: #d8d2c6;
-  --border-strong: #767065;
+  --ink-muted: #504c45;
+  --border-subtle: #c8c1b4;
+  --border-strong: #6e685d;
   --accent: #0f766e;
   --accent-hover: #115e59;
   --accent-ink: #ffffff;
-  --accent-soft: #e6f4f1;
-  --accent-soft-ink: #0f5c56;
+  --accent-soft: #e2f4f0;
+  --accent-soft-ink: #0c554f;
   --ok-bg: #d1fae5;
   --ok-ink: #065f46;
-  --ok-border: #6ee7b7;
+  --ok-border: #10b981;
+  --ok-dot: #047857;
   --warn-bg: #fef3c7;
   --warn-ink: #78350f;
   --warn-border: #d97706;
+  --warn-dot: #b45309;
   --err-bg: #ffe4e6;
   --err-ink: #9f1239;
   --err-border: #e11d48;
+  --err-dot: #be123c;
   --retry-bg: #fbbf24;
   --retry-hover: #f59e0b;
   --retry-ink: #181715;
   --focus: #0f766e;
-  --code-bg: #1b1a17;
+  --code-bg: #181715;
   --code-ink: #f4f1ea;
   --backdrop: rgba(24, 23, 21, 0.55);
 }
 
 [data-theme="dark"] {
-  --bg: #121210;
+  --bg: #10100e;
   --surface: #1b1a17;
   --surface-subtle: #24231f;
-  --surface-hover: #2d2b26;
+  --surface-hover: #2e2c27;
   --ink: #f4f1ea;
-  --ink-muted: #b5afa4;
-  --border-subtle: #2f2d28;
-  --border-strong: #7e786e;
+  --ink-muted: #b8b2a7;
+  --border-subtle: #3a3832;
+  --border-strong: #857f74;
   --accent: #2dd4bf;
   --accent-hover: #5eead4;
   --accent-ink: #0c1917;
-  --accent-soft: #132c28;
+  --accent-soft: #132e2a;
   --accent-soft-ink: #5eead4;
   --ok-bg: #064e3b;
   --ok-ink: #a7f3d0;
   --ok-border: #10b981;
+  --ok-dot: #34d399;
   --warn-bg: #451a03;
   --warn-ink: #fde68a;
   --warn-border: #f59e0b;
+  --warn-dot: #fbbf24;
   --err-bg: #4c0519;
   --err-ink: #fecdd3;
   --err-border: #fb7185;
+  --err-dot: #fb7185;
   --retry-bg: #fbbf24;
   --retry-hover: #fcd34d;
   --retry-ink: #181715;
   --focus: #2dd4bf;
-  --code-bg: #0e0e0c;
+  --code-bg: #0d0d0b;
   --code-ink: #e7e3d8;
   --backdrop: rgba(0, 0, 0, 0.72);
 }

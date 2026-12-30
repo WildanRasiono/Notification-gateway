@@ -1,4 +1,4 @@
-# Panduan Pengguna Notification Gateway (v1.3.0)
+# Panduan Pengguna Notification Gateway (v1.4.0)
 
 Panduan praktis ini menjelaskan cara menyiapkan **Notification Gateway** dari nol, mengelola konfigurasi produksi yang aman, memanfaatkan 10 *starter templates*, hingga mengintegrasikan **Public API v1** (gaya *full customize* mirip Fonnte) ke aplikasi Anda.
 
@@ -16,7 +16,7 @@ Ikuti 5 langkah berikut setelah stack Docker Compose berjalan:
    *(Membuka `https://notify.example.com` juga otomatis mengarah ke `/admin`. Untuk pengembangan lokal: `http://127.0.0.1:4100/admin`)*
 2. Masukkan **`ADMIN_BASIC_USER`** dan **`ADMIN_BASIC_PASS`** sesuai konfigurasi `.env`.
 3. Centang **Ingat saya** bila ingin sesi bertahan **7 hari** (default: **24 jam**). Sistem akan menyimpan cookie `ngw_admin_session` (*HttpOnly*, *SameSite=Lax*, ditandatangani HMAC-SHA256).
-   > **Catatan Keamanan:** Login dibatasi maksimal **10 percobaan gagal per 15 menit** per IP. Cookie sesi yang sama juga berlaku untuk membuka Swagger UI (`/docs`) dan Bull Board (`/admin/queues`).
+   > **Catatan Keamanan:** Login dibatasi maksimal **10 percobaan gagal per 15 menit** per IP (termasuk jalur fallback Basic Auth). Cookie sesi mendukung revokasi sisi server (*Logout* & *Logout Semua Perangkat*), serta **2FA TOTP opsional** (`ADMIN_TOTP_SECRET` untuk Google Authenticator / Authy). Cookie yang sama juga berlaku untuk membuka Swagger UI (`/docs`) dan Bull Board (`/admin/queues`).
 
 ### Langkah 2 — Hubungkan WhatsApp (Scan QR WAHA)
 1. Setelah masuk, buka menu **Sesi WAHA & QR** (*Overview*).

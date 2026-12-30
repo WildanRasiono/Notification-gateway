@@ -48,105 +48,6 @@ const SYSTEM_RECOMMENDATIONS = [
   }
 ];
 
-const API_SNIPPETS: Record<LangTab, string> = {
-  curl: `# 1. Kirim notifikasi custom, template, attachment, atau terjadwal
-curl -X POST https://notify.example.com/api/v1/notify \\
-  -H "Content-Type: application/json" \\
-  -H "X-API-Key: ng_live_xxxxxxxxx" \\
-  -d '{
-    "channel": "whatsapp",
-    "recipient": "6281200000000",
-    "message": "Halo, tagihan #INV-042 sudah terbit.",
-    "attachment": {
-      "url": "https://cdn.example.com/invoices/inv-042.pdf",
-      "filename": "INV-042.pdf",
-      "mimetype": "application/pdf"
-    },
-    "schedule_at": "2026-12-30T09:00:00+07:00"
-  }'
-
-# Kirim ke Grup WA (@g.us) dengan template_slug:
-# "recipient": "120363000000000001@g.us",
-# "template_slug": "alert-it-grup",
-# "variables": { "level": "HIGH", "layanan": "API", "ringkasan": "Latency > 2s", "waktu": "14:05 WIB", "pic": "Tim Infra" }
-
-# 2. Batalkan pengiriman terjadwal
-curl -X POST https://notify.example.com/api/v1/notify/JOB_ID/cancel \\
-  -H "Authorization: Bearer ng_live_xxxxxxxxx"
-
-# 3. Cek log pengiriman milik project Anda
-curl "https://notify.example.com/api/v1/logs?limit=20" \\
-  -H "X-API-Key: ng_live_xxxxxxxxx"`,
-
-  node: `const BASE_URL = "https://notify.example.com";
-const API_KEY = process.env.NOTIFY_API_KEY;
-
-// 1. Kirim Email HTML atau WhatsApp (support template_slug, @g.us, attachment, schedule_at)
-const sendRes = await fetch(\`\${BASE_URL}/api/v1/notify\`, {
-  method: "POST",
-  headers: {
-    "Content-Type": "application/json",
-    "X-API-Key": API_KEY
-  },
-  body: JSON.stringify({
-    channel: "email",
-    recipient: "user@example.com",
-    subject: "Invoice #INV-042 Terbit",
-    html: "<h1>Tagihan Baru</h1><p>Total tagihan Anda Rp 150.000.</p>",
-    message: "Tagihan baru Anda Rp 150.000.",
-    attachment: {
-      url: "https://cdn.example.com/invoices/inv-042.pdf",
-      filename: "INV-042.pdf",
-      mimetype: "application/pdf"
-    }
-  })
-});
-const { job_id } = await sendRes.json();
-
-// 2. Batalkan job terjadwal jika diperlukan
-await fetch(\`\${BASE_URL}/api/v1/notify/\${job_id}/cancel\`, {
-  method: "POST",
-  headers: { Authorization: \`Bearer \${API_KEY}\` }
-});
-
-// 3. Ambil log pengiriman project Anda
-const logs = await fetch(\`\${BASE_URL}/api/v1/logs?limit=20\`, {
-  headers: { "X-API-Key": API_KEY }
-}).then((r) => r.json());`,
-
-  php: `<?php
-// Contoh Laravel Http Client (atau cURL standar)
-use Illuminate\\Support\\Facades\\Http;
-
-$baseUrl = 'https://notify.example.com';
-$apiKey  = config('services.notify.key');
-
-// 1. Kirim notifikasi via template_slug atau pesan custom
-$response = Http::withHeaders([
-    'X-API-Key' => $apiKey,
-])->post("{$baseUrl}/api/v1/notify", [
-    'channel'       => 'whatsapp',
-    'recipient'     => '6281200000000', // atau '120363000000000001@g.us' untuk grup
-    'template_slug' => 'invoice-terbit',
-    'variables'     => [
-        'nama'          => 'Acme Corp',
-        'nomor_invoice' => 'INV-042',
-        'nominal'       => 'Rp 150.000',
-        'jatuh_tempo'   => '31 Des 2026',
-        'link_bayar'    => 'https://app.example.com/pay/inv-042',
-    ],
-    'schedule_at'   => '2026-12-30T09:00:00+07:00',
-]);
-
-$jobId = $response->json('job_id');
-
-// 2. Batalkan job terjadwal
-Http::withToken($apiKey)->post("{$baseUrl}/api/v1/notify/{$jobId}/cancel");
-
-// 3. Ambil log pengiriman project Anda
-$logs = Http::withHeaders(['X-API-Key' => $apiKey])->get("{$baseUrl}/api/v1/logs", ['limit' => 20])->json();`
-};
-
 export function QuickStartGuide({ onNavigate }: QuickStartGuideProps) {
   const [wahaStatus, setWahaStatus] = useState<WahaStatus | null>(null);
   const [projects, setProjects] = useState<AdminProject[]>([]);
@@ -155,6 +56,15 @@ export function QuickStartGuide({ onNavigate }: QuickStartGuideProps) {
   const [error, setError] = useState<string | null>(null);
 
   const [activeLang, setActiveLang] = useState<LangTab>("curl");
+  const [guideTab, setGuideTab] = useState<"api" | "config">("api");
+  const [baseUrlInput, setBaseUrlInput] = useState(() =>
+    typeof window !== "undefined" && window.location.origin.startsWith("http")
+      ? window.location.origin
+      : "https://notify.example.com"
+  );
+  const [optPriorityHigh, setOptPriorityHigh] = useState(true);
+  const [optSchedule, setOptSchedule] = useState(false);
+  const [optAttachment, setOptAttachment] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const loadChecklist = async () => {
@@ -233,10 +143,67 @@ export function QuickStartGuide({ onNavigate }: QuickStartGuideProps) {
 
   const completedRequiredCount = steps.filter((s) => !s.optional && s.done).length;
   const totalRequiredCount = steps.filter((s) => !s.optional).length;
+  const progressPercent = Math.round((completedRequiredCount / Math.max(1, totalRequiredCount)) * 100);
+
+  const buildInteractiveSnippet = (lang: LangTab): string => {
+    const cleanBase = baseUrlInput.trim().replace(/\/+$/, "") || "https://notify.example.com";
+    const payloadObj: Record<string, unknown> = {
+      channel: "whatsapp",
+      recipient: "6281200000000",
+      message: "Halo, tagihan #INV-042 sudah terbit."
+    };
+    if (optPriorityHigh) payloadObj.priority = "high";
+    if (optSchedule) payloadObj.schedule_at = "2026-12-30T09:00:00+07:00";
+    if (optAttachment) {
+      payloadObj.attachment = {
+        url: "https://cdn.example.com/invoices/inv-042.pdf",
+        filename: "INV-042.pdf",
+        mimetype: "application/pdf"
+      };
+    }
+    const jsonBody = JSON.stringify(payloadObj, null, 2);
+
+    if (lang === "curl") {
+      return `# Kirim notifikasi (sesuaikan X-API-Key project Anda)
+curl -X POST ${cleanBase}/api/v1/notify \\
+  -H "Content-Type: application/json" \\
+  -H "X-API-Key: ngw_live_xxxxxxxxx" \\
+  -H "Idempotency-Key: inv-042-reminder" \\
+  -d '${jsonBody}'
+
+# Cek status kanal & kuota WA
+curl "${cleanBase}/api/v1/status" -H "X-API-Key: ngw_live_xxxxxxxxx"`;
+    }
+    if (lang === "node") {
+      return `const res = await fetch("${cleanBase}/api/v1/notify", {
+  method: "POST",
+  headers: {
+    "Content-Type": "application/json",
+    "X-API-Key": process.env.NOTIFY_API_KEY,
+    "Idempotency-Key": "inv-042-reminder"
+  },
+  body: JSON.stringify(${jsonBody})
+});
+const { job_id, status } = await res.json();`;
+    }
+    return `<?php
+use Illuminate\\Support\\Facades\\Http;
+
+$response = Http::withHeaders([
+    'X-API-Key'       => config('services.notify.key'),
+    'Idempotency-Key' => 'inv-042-reminder',
+])->post('${cleanBase}/api/v1/notify', [
+    'channel'   => 'whatsapp',
+    'recipient' => '6281200000000',
+    'message'   => 'Halo, tagihan #INV-042 sudah terbit.',${optPriorityHigh ? "\n    'priority'  => 'high'," : ""}${optSchedule ? "\n    'schedule_at' => '2026-12-30T09:00:00+07:00'," : ""}${optAttachment ? "\n    'attachment' => [\n        'url'      => 'https://cdn.example.com/invoices/inv-042.pdf',\n        'filename' => 'INV-042.pdf',\n        'mimetype' => 'application/pdf',\n    ]," : ""}
+]);`;
+  };
+
+  const activeSnippet = buildInteractiveSnippet(activeLang);
 
   const handleCopySnippet = async () => {
     try {
-      await navigator.clipboard.writeText(API_SNIPPETS[activeLang]);
+      await navigator.clipboard.writeText(activeSnippet);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -245,33 +212,59 @@ export function QuickStartGuide({ onNavigate }: QuickStartGuideProps) {
   };
 
   return (
-    <div className="space-y-8">
-      {/* 1. Live Onboarding Checklist */}
+    <div className="space-y-6">
+      {/* 1. Live Onboarding Checklist + Progress Track */}
       <section
         aria-labelledby="onboarding-heading"
         className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--border-subtle)] px-6 py-5">
-          <div>
-            <h2 id="onboarding-heading" className="text-base font-semibold text-[var(--ink)]">
-              Live Onboarding Checklist
-            </h2>
-            <p className="mt-1 text-sm text-[var(--ink-muted)]">
-              Status kesiapan gateway diperiksa langsung dari sesi WAHA, daftar project, dan log pengiriman.
-            </p>
+        <div className="border-b border-[var(--border-subtle)] px-6 py-5">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h2 id="onboarding-heading" className="text-base font-semibold text-[var(--ink)]">
+                Live Onboarding Checklist
+              </h2>
+              <p className="mt-1 text-sm text-[var(--ink-muted)]">
+                Status kesiapan gateway diperiksa langsung dari sesi WAHA, daftar project, dan log pengiriman.
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span
+                className={`rounded-sm border px-2.5 py-1 font-mono text-xs font-semibold ${
+                  completedRequiredCount === totalRequiredCount && !loading
+                    ? "border-[var(--ok-border)] bg-[var(--ok-bg)] text-[var(--ok-ink)]"
+                    : "border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-[var(--ink)]"
+                }`}
+              >
+                {loading
+                  ? "MEMERIKSA..."
+                  : completedRequiredCount === totalRequiredCount
+                  ? "SIAP PRODUKSI (100%)"
+                  : `${completedRequiredCount}/${totalRequiredCount} WAJIB SELESAI`}
+              </span>
+              <button
+                type="button"
+                onClick={() => void loadChecklist()}
+                disabled={loading}
+                className="min-h-11 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-60"
+              >
+                Periksa Ulang
+              </button>
+            </div>
           </div>
-          <div className="flex items-center gap-3">
-            <span className="rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-2.5 py-1 font-mono text-xs font-semibold text-[var(--ink)]">
-              {loading ? "MEMERIKSA..." : `${completedRequiredCount}/${totalRequiredCount} WAJIB SELESAI`}
-            </span>
-            <button
-              type="button"
-              onClick={() => void loadChecklist()}
-              disabled={loading}
-              className="min-h-11 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)] disabled:opacity-60"
-            >
-              Periksa Ulang
-            </button>
+
+          <div
+            role="progressbar"
+            aria-valuenow={progressPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-label="Progres kesiapan onboarding"
+            className="mt-4 h-2 w-full overflow-hidden rounded-sm bg-[var(--surface-subtle)]"
+          >
+            <div
+              className="h-full bg-[var(--accent)] transition-all duration-300"
+              style={{ width: `${loading ? 0 : progressPercent}%` }}
+            />
           </div>
         </div>
 
@@ -351,121 +344,168 @@ export function QuickStartGuide({ onNavigate }: QuickStartGuideProps) {
         </ol>
       </section>
 
-      {/* 2. Rekomendasi Konfigurasi Sistem */}
-      <section
-        aria-labelledby="recommendations-heading"
-        className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)]"
-      >
-        <div className="border-b border-[var(--border-subtle)] px-6 py-5">
-          <h2 id="recommendations-heading" className="text-base font-semibold text-[var(--ink)]">
-            Rekomendasi Konfigurasi Sistem
-          </h2>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Batas operasional dan nilai aman untuk menjaga stabilitas antrean serta reputasi pengirim.
-          </p>
-        </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-sm">
-            <thead>
-              <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
-                <th className="px-6 py-3">Parameter</th>
-                <th className="px-6 py-3">Rekomendasi</th>
-                <th className="px-6 py-3">Keterangan</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--border-subtle)]">
-              {SYSTEM_RECOMMENDATIONS.map((row) => (
-                <tr key={row.parameter}>
-                  <td className="whitespace-nowrap px-6 py-3.5 font-medium text-[var(--ink)]">
-                    {row.parameter}
-                  </td>
-                  <td className="whitespace-nowrap px-6 py-3.5 font-mono text-xs font-semibold text-[var(--accent)]">
-                    {row.recommendation}
-                  </td>
-                  <td className="px-6 py-3.5 text-[var(--ink-muted)]">{row.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      {/* 3. Integrasi API Full Customize */}
-      <section
-        aria-labelledby="api-integration-heading"
-        className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)]"
-      >
-        <div className="border-b border-[var(--border-subtle)] px-6 py-5">
-          <h2 id="api-integration-heading" className="text-base font-semibold text-[var(--ink)]">
-            Integrasi API Full Customize
-          </h2>
-          <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            Autentikasi menggunakan header <code className="font-mono text-xs text-[var(--ink)]">X-API-Key</code> atau{" "}
-            <code className="font-mono text-xs text-[var(--ink)]">Authorization: Bearer</code>. Mendukung pesan teks/HTML bebas, grup{" "}
-            <code className="font-mono text-xs text-[var(--ink)]">@g.us</code>, <code className="font-mono text-xs text-[var(--ink)]">template_slug</code>,{" "}
-            <code className="font-mono text-xs text-[var(--ink)]">attachment</code>, dan <code className="font-mono text-xs text-[var(--ink)]">schedule_at</code>.
-          </p>
-        </div>
-
-        <div className="grid gap-6 border-b border-[var(--border-subtle)] px-6 py-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <div className="font-mono text-xs font-semibold text-[var(--accent)]">POST /api/v1/notify</div>
-            <p className="mt-1 text-xs text-[var(--ink-muted)]">Kirim atau jadwalkan notifikasi WA / Email (grup @g.us dapat disalin dari menu Sesi WAHA & QR).</p>
-          </div>
-          <div>
-            <div className="font-mono text-xs font-semibold text-[var(--accent)]">POST /api/v1/notify/:job_id/cancel</div>
-            <p className="mt-1 text-xs text-[var(--ink-muted)]">Batalkan job yang masih berstatus scheduled.</p>
-          </div>
-          <div>
-            <div className="font-mono text-xs font-semibold text-[var(--accent)]">GET /api/v1/logs</div>
-            <p className="mt-1 text-xs text-[var(--ink-muted)]">Pantau status pengiriman per tenant.</p>
-          </div>
-        </div>
-
-        <div className="px-6 py-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div role="tablist" aria-label="Pilih bahasa integrasi API" className="flex flex-wrap gap-2">
-              {(
-                [
-                  { id: "curl", label: "cURL" },
-                  { id: "node", label: "Node.js (fetch)" },
-                  { id: "php", label: "PHP (Laravel / cURL)" }
-                ] as const
-              ).map((tab) => {
-                const selected = activeLang === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => setActiveLang(tab.id)}
-                    className={`min-h-11 rounded-md border px-3.5 text-sm font-medium transition-colors ${
-                      selected
-                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-soft-ink)]"
-                        : "border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                );
-              })}
-            </div>
-
+      {/* 2. Tabbed Interactive Reference: API Snippet Builder & Rekomendasi Sistem */}
+      <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] px-6 py-4">
+          <div role="tablist" aria-label="Bagian panduan" className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => void handleCopySnippet()}
-              className="min-h-11 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)]"
+              role="tab"
+              aria-selected={guideTab === "api"}
+              onClick={() => setGuideTab("api")}
+              className={`min-h-11 rounded-md border px-4 text-sm font-semibold transition-colors ${
+                guideTab === "api"
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+              }`}
             >
-              {copied ? "Tersalin" : "Salin Kode"}
+              Builder Integrasi API
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={guideTab === "config"}
+              onClick={() => setGuideTab("config")}
+              className={`min-h-11 rounded-md border px-4 text-sm font-semibold transition-colors ${
+                guideTab === "config"
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]"
+                  : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink)] hover:bg-[var(--surface-hover)]"
+              }`}
+            >
+              Rekomendasi Produksi
             </button>
           </div>
-
-          <pre className="mt-4 overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--code-bg)] p-4 font-mono text-xs leading-relaxed text-[var(--code-ink)]">
-            <code>{API_SNIPPETS[activeLang]}</code>
-          </pre>
+          <span className="font-mono text-xs text-[var(--ink-muted)]">
+            {guideTab === "api" ? "POST /api/v1/notify · /batch · /status" : "Guardrail & Batas Aman"}
+          </span>
         </div>
+
+        {guideTab === "config" ? (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-sm">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] bg-[var(--surface-subtle)] text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                  <th className="px-6 py-3">Parameter</th>
+                  <th className="px-6 py-3">Rekomendasi</th>
+                  <th className="px-6 py-3">Keterangan</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--border-subtle)]">
+                {SYSTEM_RECOMMENDATIONS.map((row) => (
+                  <tr key={row.parameter}>
+                    <td className="whitespace-nowrap px-6 py-3.5 font-medium text-[var(--ink)]">
+                      {row.parameter}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-3.5 font-mono text-xs font-semibold text-[var(--accent)]">
+                      {row.recommendation}
+                    </td>
+                    <td className="px-6 py-3.5 text-[var(--ink-muted)]">{row.note}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="space-y-4 px-6 py-5">
+            {/* Interactive Controls */}
+            <div className="grid gap-4 rounded-md border border-[var(--border-subtle)] bg-[var(--surface-subtle)] p-4 md:grid-cols-12">
+              <label className="block text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)] md:col-span-5">
+                Base URL Gateway
+                <input
+                  type="url"
+                  value={baseUrlInput}
+                  onChange={(e) => setBaseUrlInput(e.target.value)}
+                  className="mt-1.5 min-h-11 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 font-mono text-xs text-[var(--ink)]"
+                />
+              </label>
+              <div className="md:col-span-7">
+                <div className="text-xs font-semibold uppercase tracking-wider text-[var(--ink-muted)]">
+                  Aktifkan Opsi Payload (Live Preview)
+                </div>
+                <div className="mt-1.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    aria-pressed={optPriorityHigh}
+                    onClick={() => setOptPriorityHigh((v) => !v)}
+                    className={`min-h-11 rounded-md border px-3 font-mono text-xs font-semibold transition-colors ${
+                      optPriorityHigh
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-soft-ink)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-muted)]"
+                    }`}
+                  >
+                    {optPriorityHigh ? "✓ " : "+ "}priority: high
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={optSchedule}
+                    onClick={() => setOptSchedule((v) => !v)}
+                    className={`min-h-11 rounded-md border px-3 font-mono text-xs font-semibold transition-colors ${
+                      optSchedule
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-soft-ink)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-muted)]"
+                    }`}
+                  >
+                    {optSchedule ? "✓ " : "+ "}schedule_at
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={optAttachment}
+                    onClick={() => setOptAttachment((v) => !v)}
+                    className={`min-h-11 rounded-md border px-3 font-mono text-xs font-semibold transition-colors ${
+                      optAttachment
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-soft-ink)]"
+                        : "border-[var(--border-strong)] bg-[var(--surface)] text-[var(--ink-muted)]"
+                    }`}
+                  >
+                    {optAttachment ? "✓ " : "+ "}attachment PDF
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div role="tablist" aria-label="Pilih bahasa integrasi API" className="flex flex-wrap gap-2">
+                {(
+                  [
+                    { id: "curl", label: "cURL" },
+                    { id: "node", label: "Node.js (fetch)" },
+                    { id: "php", label: "PHP (Laravel)" }
+                  ] as const
+                ).map((tab) => {
+                  const selected = activeLang === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={selected}
+                      onClick={() => setActiveLang(tab.id)}
+                      className={`min-h-11 rounded-md border px-3.5 text-sm font-medium transition-colors ${
+                        selected
+                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-soft-ink)]"
+                          : "border-[var(--border-subtle)] bg-[var(--surface)] text-[var(--ink-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--ink)]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => void handleCopySnippet()}
+                className="min-h-11 rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-4 text-sm font-medium text-[var(--ink)] transition-colors hover:bg-[var(--surface-hover)]"
+              >
+                {copied ? "Tersalin ✓" : "Salin Kode"}
+              </button>
+            </div>
+
+            <pre className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--code-bg)] p-4 font-mono text-xs leading-relaxed text-[var(--code-ink)]">
+              <code>{activeSnippet}</code>
+            </pre>
+          </div>
+        )}
       </section>
     </div>
   );
