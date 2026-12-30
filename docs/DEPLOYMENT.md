@@ -19,7 +19,11 @@ This project follows the **"Public Code, Private Config"** 1-repository workflow
 
 ## 2. Initial Production Deployment
 
-1. **Clone the repository on your Linux server:**
+> **Execution User:** Run the commands and `./scripts/deploy.sh` as your dedicated non-root deploy user (e.g., `deploy`), **not** as `root`.
+> - Ensure the deploy user owns the application directory (and `BACKUP_DIR`, if set) so `git pull`, `.env` (`chmod 600`), and backups work without root privileges.
+> - The deploy user should have direct Docker access (no `sudo` required); `scripts/deploy.sh` runs `docker` directly and fails fast if the current user cannot access the Docker daemon.
+
+1. **Clone the repository on your Linux server (as your non-root deploy user, e.g. `deploy`):**
    ```bash
    git clone https://github.com/WildanRasiono/Notification-gateway.git notification-gateway
    cd notification-gateway
@@ -76,3 +80,16 @@ Because `scripts/deploy.sh` backs up PostgreSQL before running `prisma migrate d
 Stay on the **1-repo workflow** (`main` + local `.env` + host Nginx config) as long as all differences are configuration-only. Only introduce a private overlay repo or private fork if you need:
 - Custom internal branding, proprietary UI copy, or company-specific starter templates that cannot be public.
 - Custom internal provider adapters or business logic tied to private infrastructure.
+
+---
+
+## 5. Optional GitHub Repository Settings
+
+No manual GitHub Secrets are required for [`.github/workflows/ci.yml`](../.github/workflows/ci.yml): `GITHUB_TOKEN` is provided automatically, the `verify` job uses safe dummy environment variables, and production `.env` secrets must remain strictly on your server.
+
+For stronger open-source hygiene and leak prevention, enable these 4 optional settings on GitHub:
+
+1. **Settings → Code security:** Enable **Secret scanning**, **Push protection** (free for public repositories, acting as a second line of defense alongside local `.git/hooks/pre-push`), and **Dependabot alerts**.
+2. **Settings → Branches / Rulesets (`main`):** Enable **Require status checks to pass** and select `Typecheck, Build, Test & Compose Lint` and `Secret Scan (Gitleaks)`. Solo maintainers can leave *Require a pull request* unchecked if pushing directly to `main`.
+3. **Settings → Actions → General:** Ensure GitHub Actions is enabled and **Workflow permissions** is set to **Read repository contents**.
+4. **Repository About:** Add a short project description and topics (e.g., `notification-gateway`, `whatsapp`, `waha`, `fastify`, `bullmq`, `prisma`, `typescript`, `docker`).

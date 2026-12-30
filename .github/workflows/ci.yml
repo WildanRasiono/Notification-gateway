@@ -45,6 +45,9 @@ jobs:
       - name: Validate deploy script syntax
         run: bash -n scripts/deploy.sh
 
+      - name: Run public leak-prevention check
+        run: bash -n scripts/check-public.sh && ./scripts/check-public.sh
+
       - name: Validate production Docker Compose config
         env:
           POSTGRES_PASSWORD: ci_dummy_postgres_password
@@ -54,3 +57,18 @@ jobs:
           APP_ENCRYPTION_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           ADMIN_SESSION_SECRET: fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210
         run: docker compose -f docker-compose.yml -f docker-compose.prod.yml config -q
+
+  gitleaks:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

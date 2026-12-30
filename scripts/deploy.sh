@@ -75,27 +75,14 @@ for secret_key in "${REQUIRED_SECRETS[@]}"; do
   fi
 done
 
-# Deteksi akses docker / sudo docker
-USE_SUDO=false
-if docker info >/dev/null 2>&1; then
-  USE_SUDO=false
-elif command -v sudo >/dev/null 2>&1 && sudo -n docker info >/dev/null 2>&1; then
-  USE_SUDO=true
-elif command -v sudo >/dev/null 2>&1; then
-  echo "[INFO] Memerlukan sudo untuk akses Docker..."
-  sudo docker info >/dev/null 2>&1
-  USE_SUDO=true
-else
-  echo "[ERROR] Docker daemon tidak dapat diakses oleh user '$(whoami)'." >&2
+# Pastikan user saat ini dapat menjalankan docker secara langsung (tanpa sudo)
+if ! docker info >/dev/null 2>&1; then
+  echo "[ERROR] Docker daemon tidak dapat diakses oleh user '$(whoami)' (pastikan dijalankan sebagai user deploy dengan akses docker langsung)." >&2
   exit 1
 fi
 
 run_docker() {
-  if [[ "$USE_SUDO" == "true" ]]; then
-    sudo docker "$@"
-  else
-    docker "$@"
-  fi
+  docker "$@"
 }
 
 dc() {
