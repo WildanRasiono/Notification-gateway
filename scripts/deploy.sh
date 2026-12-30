@@ -3,18 +3,20 @@ set -euo pipefail
 
 # ==============================================================================
 # Notification Gateway - Idempotent Production Deploy Script (KVM 2 / Ubuntu)
-# Usage: ./scripts/deploy.sh [--skip-backup] [--no-cache]
+# Usage: ./scripts/deploy.sh [--skip-pull] [--skip-backup] [--no-cache]
 # ==============================================================================
 
+SKIP_PULL=false
 SKIP_BACKUP=false
 NO_CACHE=false
 
 for arg in "$@"; do
   case "$arg" in
+    --skip-pull) SKIP_PULL=true ;;
     --skip-backup) SKIP_BACKUP=true ;;
     --no-cache) NO_CACHE=true ;;
     -h|--help)
-      echo "Usage: $0 [--skip-backup] [--no-cache]"
+      echo "Usage: $0 [--skip-pull] [--skip-backup] [--no-cache]"
       exit 0
       ;;
     *)
@@ -27,6 +29,13 @@ done
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 cd "$PROJECT_ROOT"
+
+if [[ "$SKIP_PULL" == "true" ]]; then
+  echo "[0/4] Git pull dilewati (--skip-pull)."
+elif [[ -d ".git" ]]; then
+  echo "[0/4] Menarik pembaruan terbaru dari git (git pull --ff-only)..."
+  git pull --ff-only
+fi
 
 echo "[1/4] Preflight checks in ${PROJECT_ROOT}..."
 

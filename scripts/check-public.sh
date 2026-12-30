@@ -8,7 +8,7 @@ cd "$REPO_ROOT"
 forbidden_files="$(
   git ls-files \
     | grep -E '(^internal/|^\.agents/|^graphify-out/|^anti-slop/|^\.env$|^\.env\.|\.sql$|\.sql\.gz$)' \
-    | grep -vE '^\.env\.example$' \
+    | grep -vE '(^\.env\.example$|^prisma/migrations/.*\.sql$)' \
     || true
 )"
 

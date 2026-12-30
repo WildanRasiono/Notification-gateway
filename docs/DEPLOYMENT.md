@@ -45,12 +45,14 @@ This project follows the **"Public Code, Private Config"** 1-repository workflow
    ./scripts/deploy.sh
    ```
    What `scripts/deploy.sh` does automatically:
+   - Git sync: runs `git pull --ff-only` automatically (unless `--skip-pull` is passed).
    - Preflight check: verifies `.env` has no placeholder secrets, checks Docker access, and ensures `>= 5 GB` free disk space.
    - Pre-deploy backup: runs `pg_dump | gzip` into `BACKUP_DIR` (defaults to `./backups`, keeps the latest 7 backups) if `ngw-postgres` is already running.
    - Build & migrate: builds `docker-compose.yml` + `docker-compose.prod.yml`, waits for `ngw-postgres` and `ngw-redis` to become healthy, and runs `npx prisma migrate deploy` before starting `ngw-api` and `ngw-worker`.
    - Post-deploy audit: polls `http://127.0.0.1:${API_HOST_PORT:-4100}/health` for `200 OK`, prints `docker stats`, and fails if any `ngw-*` container exposes a `0.0.0.0:` or `:::` host port.
 
    Optional flags:
+   - `./scripts/deploy.sh --skip-pull` — skip automatic `git pull --ff-only`.
    - `./scripts/deploy.sh --skip-backup` — skip pre-deploy `pg_dump`.
    - `./scripts/deploy.sh --no-cache` — rebuild Docker images without layer cache.
    - `BACKUP_DIR=/var/backups/notification-gateway ./scripts/deploy.sh` — override backup destination.
@@ -67,11 +69,10 @@ When new commits land on `main`:
 
 ```bash
 cd notification-gateway
-git pull origin main
 ./scripts/deploy.sh
 ```
 
-Because `scripts/deploy.sh` backs up PostgreSQL before running `prisma migrate deploy` and recreates only updated containers with `--remove-orphans`, updates are repeatable and safe.
+`scripts/deploy.sh` automatically pulls the latest commits (`git pull --ff-only`), backs up PostgreSQL before running `prisma migrate deploy`, and recreates only updated containers with `--remove-orphans`, making updates repeatable and safe.
 
 ---
 
