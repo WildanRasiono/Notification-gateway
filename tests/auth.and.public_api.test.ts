@@ -315,5 +315,94 @@ describe("Admin Session Token & Auth/Public API Integration", () => {
       });
       expect(res.statusCode).toBe(404);
     });
+
+    it("blocks cross-origin CSRF mutating requests on cookie-authenticated admin routes", async () => {
+      const { token } = createAdminSessionToken("admin", false);
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/admin/projects",
+        headers: {
+          host: "notify.example.com",
+          origin: "https://evil.example.net",
+          cookie: `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}`
+        },
+        payload: { name: "Evil Project" }
+      });
+      expect(res.statusCode).toBe(403);
+      expect(res.json().error.code).toBe("CSRF_ORIGIN_MISMATCH");
+    });
+
+    it("rejects non-UUID params on admin routes with 400 INVALID_ID", async () => {
+      const { token } = createAdminSessionToken("admin", false);
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/admin/projects/not-a-valid-uuid",
+        headers: {
+          cookie: `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}`
+        }
+      });
+      expect(res.statusCode).toBe(400);
+      expect(res.json().error.code).toBe("INVALID_ID");
+    });
+
+    it("sets defense-in-depth security headers and no-store on /api/ responses", async () => {
+      const res = await app.inject({
+        method: "GET",
+        url: "/api/v1/status",
+        headers: { "x-api-key": VALID_API_KEY }
+      });
+      expect(res.statusCode).toBe(200);
+      expect(res.headers["x-content-type-options"]).toBe("nosniff");
+      expect(res.headers["x-frame-options"]).toBe("SAMEORIGIN");
+      expect(res.headers["referrer-policy"]).toBe("strict-origin-when-cross-origin");
+      expect(res.headers["cache-control"]).toBe("no-store");
+      const body = res.json();
+      expect(["working", "offline"]).toContain(body.whatsapp.status);
+      expect(body.email.status).toBe("ready");
+      expect(body.whatsapp.quota).toEqual({
+        hour_used: 0,
+        hour_limit: 0,
+        day_used: 0,
+        day_limit: 0
+      });
+    });
+
+    it("POST /api/v1/notify/batch validates and enqueues multiple notifications", async () => {
+      vi.mocked(prisma.notificationLog.create).mockResolvedValue({
+        id: "88888888-8888-4888-8888-888888888888"
+      } as never);
+
+      const res = await app.inject({
+        method: "POST",
+        url: "/api/v1/notify/batch",
+        headers: { "x-api-key": VALID_API_KEY },
+        payload: {
+          items: [
+            {
+              channel: "whatsapp",
+              recipient: "081234567890",
+              message: "OTP 123456",
+              priority: "high",
+              idempotency_key: "batch-otp-1"
+            },
+            {
+              channel: "whatsapp",
+              recipient: "abcdefghij", // invalid phone (non-digits, >= 8 chars)
+              message: "Should fail"
+            }
+          ]
+        }
+      });
+
+      expect(res.statusCode).toBe(202);
+      const body = res.json();
+      expect(body.total).toBe(2);
+      expect(body.accepted).toBe(1);
+      expect(body.failed).toBe(1);
+      expect(body.results[0].ok).toBe(true);
+      expect(body.results[0].priority).toBe("high");
+      expect(body.results[1].ok).toBe(false);
+      expect(body.results[1].error.code).toBe("INVALID_PHONE_NUMBER");
+    });
   });
 });

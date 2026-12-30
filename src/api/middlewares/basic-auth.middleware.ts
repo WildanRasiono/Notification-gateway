@@ -14,6 +14,38 @@ function safeEqual(a: string, b: string): boolean {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
+const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+function isSameOriginAllowed(request: FastifyRequest): boolean {
+  const host = request.headers.host?.toLowerCase();
+  if (!host) return true;
+
+  const origin = request.headers.origin;
+  if (typeof origin === "string" && origin.trim()) {
+    try {
+      return new URL(origin).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+
+  const referer = request.headers.referer;
+  if (typeof referer === "string" && referer.trim()) {
+    try {
+      return new URL(referer).host.toLowerCase() === host;
+    } catch {
+      return false;
+    }
+  }
+
+  const fetchSite = request.headers["sec-fetch-site"];
+  if (typeof fetchSite === "string" && fetchSite.trim()) {
+    return fetchSite === "same-origin" || fetchSite === "none";
+  }
+
+  return true;
+}
+
 export async function adminBasicAuthMiddleware(
   request: FastifyRequest,
   reply: FastifyReply
@@ -24,6 +56,14 @@ export async function adminBasicAuthMiddleware(
   if (sessionToken) {
     const session = verifyAdminSessionToken(sessionToken);
     if (session && safeEqual(session.username, env.ADMIN_BASIC_USER)) {
+      if (MUTATING_METHODS.has(request.method.toUpperCase()) && !isSameOriginAllowed(request)) {
+        return reply.code(403).send({
+          error: {
+            code: "CSRF_ORIGIN_MISMATCH",
+            message: "Permintaan cross-origin ditolak."
+          }
+        });
+      }
       return;
     }
   }

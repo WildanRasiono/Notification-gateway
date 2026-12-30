@@ -35,12 +35,24 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
   const [installingAll, setInstallingAll] = useState(false);
   const [templatesNotice, setTemplatesNotice] = useState<string | null>(null);
 
+  const [qhEnabled, setQhEnabled] = useState(false);
+  const [qhStart, setQhStart] = useState("08:00");
+  const [qhEnd, setQhEnd] = useState("20:00");
+  const [qhTz, setQhTz] = useState("Asia/Jakarta");
+  const [qhSaving, setQhSaving] = useState(false);
+  const [qhNotice, setQhNotice] = useState<string | null>(null);
+  const [qhError, setQhError] = useState<string | null>(null);
+
   const loadProject = useCallback(async () => {
     setLoading(true);
     try {
       setError(null);
       const data = await adminApi.getProject(projectId);
       setProject(data);
+      setQhEnabled(Boolean(data.quiet_hours_enabled));
+      setQhStart(data.quiet_hours_start || "08:00");
+      setQhEnd(data.quiet_hours_end || "20:00");
+      setQhTz(data.quiet_hours_tz || "Asia/Jakarta");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memuat detail project.");
     } finally {
@@ -114,6 +126,28 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
       html_template: starter.html_template
     });
     setModalOpen(true);
+  };
+
+  const handleSaveQuietHours = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!project) return;
+    setQhSaving(true);
+    setQhError(null);
+    setQhNotice(null);
+    try {
+      await adminApi.updateProject(project.id, {
+        quiet_hours_enabled: qhEnabled,
+        quiet_hours_start: qhStart,
+        quiet_hours_end: qhEnd,
+        quiet_hours_tz: qhTz
+      });
+      setQhNotice("Pengaturan Quiet Hours WhatsApp berhasil disimpan.");
+      await loadProject();
+    } catch (err) {
+      setQhError(err instanceof Error ? err.message : "Gagal menyimpan Quiet Hours.");
+    } finally {
+      setQhSaving(false);
+    }
   };
 
   const handleInstallAllStarterTemplates = async () => {
@@ -299,6 +333,89 @@ export function ProjectDetailPage({ projectId, onBack }: ProjectDetailPageProps)
                 </dd>
               </div>
             </dl>
+          </section>
+
+          <section
+            aria-labelledby="quiet-hours-heading"
+            className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] p-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 id="quiet-hours-heading" className="text-base font-semibold text-[var(--ink)]">
+                  Quiet Hours WhatsApp (Jam Kirim Aman)
+                </h2>
+                <p className="mt-1 text-xs text-[var(--ink-muted)]">
+                  Pesan WhatsApp berprioritas normal/low di luar jam kirim aman otomatis dijadwalkan ke jam mulai berikutnya. Prioritas{" "}
+                  <code className="font-mono">high</code> (mis. OTP) tetap dikirim langsung.
+                </p>
+              </div>
+              <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium text-[var(--ink)]">
+                <input
+                  type="checkbox"
+                  checked={qhEnabled}
+                  onChange={(e) => setQhEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-[var(--accent)]"
+                />
+                Aktifkan Quiet Hours
+              </label>
+            </div>
+
+            <form onSubmit={handleSaveQuietHours} className="mt-4 space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <label className="block text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                  Jam Mulai Boleh Kirim
+                  <input
+                    type="time"
+                    value={qhStart}
+                    onChange={(e) => setQhStart(e.target.value)}
+                    disabled={!qhEnabled}
+                    className="mt-1.5 min-h-11 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 font-mono text-sm text-[var(--ink)] disabled:opacity-50"
+                  />
+                </label>
+                <label className="block text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                  Jam Akhir Boleh Kirim
+                  <input
+                    type="time"
+                    value={qhEnd}
+                    onChange={(e) => setQhEnd(e.target.value)}
+                    disabled={!qhEnabled}
+                    className="mt-1.5 min-h-11 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 font-mono text-sm text-[var(--ink)] disabled:opacity-50"
+                  />
+                </label>
+                <label className="block text-xs font-medium uppercase tracking-wider text-[var(--ink-muted)]">
+                  Timezone (IANA)
+                  <input
+                    type="text"
+                    value={qhTz}
+                    onChange={(e) => setQhTz(e.target.value)}
+                    disabled={!qhEnabled}
+                    placeholder="Asia/Jakarta"
+                    className="mt-1.5 min-h-11 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-2 font-mono text-sm text-[var(--ink)] disabled:opacity-50"
+                  />
+                </label>
+              </div>
+
+              {qhError && (
+                <p className="rounded-sm border border-[var(--err-border)] bg-[var(--err-bg)] px-3 py-2 text-xs text-[var(--err-ink)]">
+                  {qhError}
+                </p>
+              )}
+              {qhNotice && (
+                <p className="rounded-sm border border-[var(--ok-border)] bg-[var(--ok-bg)] px-3 py-2 text-xs text-[var(--ok-ink)]">
+                  {qhNotice}
+                </p>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={qhSaving}
+                  className="min-h-11 rounded-md border border-[var(--accent)] bg-[var(--accent)] px-4 py-2 text-sm font-medium text-[var(--accent-ink)] hover:opacity-90 disabled:opacity-50"
+                >
+                  {qhSaving ? "Menyimpan..." : "Simpan Quiet Hours"}
+                </button>
+              </div>
+            </form>
           </section>
 
           <SmtpConfigForm project={project} onSaved={loadProject} />

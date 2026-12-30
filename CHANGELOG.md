@@ -4,6 +4,22 @@ Catatan perubahan **Notification Gateway** dari versi awal hingga pembaruan terb
 
 ---
 
+## [1.3.0] - 2026-12-30
+
+### P0 Delivery Controls & Fonnte-Grade Public API
+- **Priority Queue (`priority: "high" | "normal" | "low"`):** Dukungan prioritas native BullMQ pada `POST /api/v1/notify` dan `POST /api/v1/notify/batch` agar OTP dan alert kritikal (`high`) mendahului pengingat massal (`normal`/`low`).
+- **Per-Project Quiet Hours (Jam Kirim Aman WhatsApp):** Konfigurasi `quiet_hours_enabled`, `quiet_hours_start`, `quiet_hours_end`, dan `quiet_hours_tz` (IANA timezone) per project di Admin Console; pesan WA non-urgent di luar jam aman otomatis dijadwalkan ke jam mulai berikutnya (`priority: "high"` atau `bypass_quiet_hours: true` tetap terkirim langsung).
+- **Kuota WA Per-Jam & Per-Hari (`WAHA_MAX_PER_HOUR`, `WAHA_MAX_PER_DAY`):** Pelacakan kuota berbasis Redis di worker WA yang menunda job secara bersih (`moveToDelayed`) saat batas tercapai tanpa dianggap gagal.
+- **Batch Enqueue & Channel Status:** Menambahkan `POST /api/v1/notify/batch` (hingga 50 notifikasi/request) dan `GET /api/v1/status` (read-only status WA & kuota tanpa kebocoran data tenant).
+
+### Audit & Patch Keamanan
+- **Proteksi CSRF Same-Origin:** Validasi `Origin` / `Referer` / `Sec-Fetch-Site` untuk seluruh permintaan mutasi (`POST`/`PUT`/`PATCH`/`DELETE`) yang diautentikasi menggunakan cookie sesi `ngw_admin_session`.
+- **Perbaikan Path Traversal Static SPA:** Memperketat pengecekan path di `admin.spa.route.ts` menggunakan `path.resolve` + `path.relative` (mencegah *prefix-collision*).
+- **Single-Source Attachment Validation:** Menyamakan validasi anti-SSRF & MIME allowlist di `NotificationService` (termasuk `/api/admin/test-send`) dengan `validateAttachmentMetaSync()`.
+- **Validasi UUID Param & Hardening Production Env:** Validasi UUID pada parameter `:id`/`:job_id`/`:template_id` di route admin (`400 INVALID_ID`), penolakan secret default/placeholder atau duplikat pada `NODE_ENV=production`, perbaikan TTL rate-limit login Redis, dan header keamanan defense-in-depth di Fastify.
+
+---
+
 ## [1.2.2] - 2026-12-28
 
 ### Keamanan & Hardening Pra-Deploy

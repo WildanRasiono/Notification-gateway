@@ -32,13 +32,30 @@ export async function buildServer() {
     }
   });
 
+  // Security headers (defense-in-depth alongside Nginx)
+  app.addHook("onSend", async (request, reply, payload) => {
+    if (!reply.getHeader("x-content-type-options")) {
+      reply.header("X-Content-Type-Options", "nosniff");
+    }
+    if (!reply.getHeader("x-frame-options")) {
+      reply.header("X-Frame-Options", "SAMEORIGIN");
+    }
+    if (!reply.getHeader("referrer-policy")) {
+      reply.header("Referrer-Policy", "strict-origin-when-cross-origin");
+    }
+    if (request.url.startsWith("/api/") && !reply.getHeader("cache-control")) {
+      reply.header("Cache-Control", "no-store");
+    }
+    return payload;
+  });
+
   // 1. OpenAPI / Swagger Documentation (terproteksi Basic Auth)
   await app.register(swagger, {
     openapi: {
       info: {
         title: "Multi-Tenant Notification Gateway API",
         description: "REST API terpusat untuk notifikasi WhatsApp & Email berbasis antrean.",
-        version: "1.2.2"
+        version: "1.3.0"
       }
     }
   });

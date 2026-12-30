@@ -8,6 +8,8 @@ import { NotificationAttachment } from "../../core/interfaces/notification-provi
 import { normalizeWhatsAppRecipient } from "../../core/utils/phone";
 import { enqueueNotificationJob, removeNotificationJob } from "../../queue/notification.queue";
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const logsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -135,6 +137,11 @@ export async function registerAdminLogsRoutes(app: FastifyInstance): Promise<voi
 
   // 7. POST /api/admin/logs/:id/retry
   app.post<{ Params: { id: string } }>("/api/admin/logs/:id/retry", async (request, reply) => {
+    if (!UUID_REGEX.test(request.params.id)) {
+      return reply.code(400).send({
+        error: { code: "INVALID_ID", message: "Format ID log harus UUID valid." }
+      });
+    }
     const log = await prisma.notificationLog.findUnique({
       where: { id: request.params.id }
     });
@@ -217,6 +224,11 @@ export async function registerAdminLogsRoutes(app: FastifyInstance): Promise<voi
 
   // 7b. POST /api/admin/logs/:job_id/cancel
   app.post<{ Params: { job_id: string } }>("/api/admin/logs/:job_id/cancel", async (request, reply) => {
+    if (!UUID_REGEX.test(request.params.job_id)) {
+      return reply.code(400).send({
+        error: { code: "INVALID_ID", message: "Format job_id harus UUID valid." }
+      });
+    }
     const log = await prisma.notificationLog.findUnique({
       where: { id: request.params.job_id }
     });

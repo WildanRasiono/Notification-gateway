@@ -244,7 +244,7 @@ export default function App() {
               NOTIFY // GW
             </span>
             <span className="rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
-              v1.2.2
+              v1.3.0
             </span>
           </div>
           <p className="mt-1 text-xs text-[var(--ink-muted)]">Multi-Tenant Dispatch Console</p>

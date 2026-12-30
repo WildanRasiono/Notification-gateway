@@ -1,9 +1,9 @@
-# Technical Blueprint: Multi-Tenant Notification Gateway (v1.2.2 — Hardened Release)
+# Technical Blueprint: Multi-Tenant Notification Gateway (v1.3.0 — P0 Delivery Controls & Security Hardening)
 
 * **Dokumen:** `docs/notification_gateway_blueprint.md`
 * **Target Stack:** Node.js 22 LTS, TypeScript, Fastify, Zod, BullMQ, Redis, PostgreSQL (Prisma), WAHA (`NOWEB`), SMTP Relay (`nodemailer`), React + Vite + Tailwind CSS (Static Admin SPA), Reverse Proxy + TLS, Docker Compose
 * **Target Resource:** `2 vCPU`, `8 GB RAM` (guardrail total `mem_limit` container `< 2.5 GB`)
-* **Status:** Open-Source Architecture & API Contract (v1.2.2)
+* **Status:** Open-Source Architecture & API Contract (v1.3.0)
 
 ## 1. Problem Statement & Tujuan Sistem
 
@@ -40,7 +40,7 @@ Aplikasi modern yang terpisah (seperti sistem tiket/helpdesk, portal web, CMS, m
 * **100% Backward-Compatible API v1:** Request lama `POST /api/v1/notify` tanpa `template_slug`, `schedule_at`, atau `attachment` wajib tetap berjalan identik (`202 Accepted`).
 * **Bukan Broadcast Massal / CSV Blast:** Tidak menyediakan fitur upload CSV atau kirim massal promosi demi menghindari pemblokiran nomor WA.
 * **Inbound WA Webhook & Autoreply Flow Ditunda (v2):** Logika balasan chat / chatbot tetap dipisah dari gateway pengiriman ini.
-* **Single WAHA Core Session & Admin Auth:** Menggunakan 1 container WAHA Core (`default` session, `mem_limit: 1024m`) dan proteksi jaringan admin + autentikasi admin berbasis **HttpOnly Signed Session Cookie (`ngw_admin_session`)** via halaman login `/admin` (menggantikan pop-up Basic Auth di browser, sementara header Basic Auth tetap didukung untuk CLI/automation; `/docs` dan `/admin/queues` menerima session cookie yang sama). Tidak menambah container baru atau tabel multi-user RBAC kompleks di v1.2.
+* **Single WAHA Core Session & Model Keamanan 2 Lapis:** Menggunakan 1 container WAHA Core (`default` session, `mem_limit: 1024m`) dengan isolasi penuh pada lapis infrastruktur (SSH via VPN; PostgreSQL, Redis, WAHA zero host port exposure) dan akses web `/admin` publik melalui HTTPS yang dilindungi **HttpOnly Secure Signed Session Cookie (`ngw_admin_session`)** + rate limit login `10/15m` via halaman login `/admin` (menggantikan pop-up Basic Auth di browser, sementara header Basic Auth tetap didukung untuk CLI/automation; `/docs` dan `/admin/queues` menerima session cookie yang sama). Tidak menambah container baru atau tabel multi-user RBAC kompleks di v1.2.
 * **Zero Public Container Exposure:** Container `postgres`, `redis`, dan `waha` tetap terisolasi di internal Docker network.
 
 ## 3. Acceptance Criteria
@@ -72,13 +72,14 @@ Kriteria verifikasi wajib sistem:
 ### 4.1 Arsitektur Komponen (v1.2)
 
 ```
-[Client Apps]                                 [Admin Browser (Private Allowlist)]
+[Client Apps]                                 [Admin Browser (HTTPS Login)]
         │  HTTPS (X-API-Key / Bearer)                  │  HTTPS (Session Cookie / Auth)
         ▼                                              ▼
 ┌─────────────────────────────────────────────────────────────────────────────┐
 │                Reverse Proxy + TLS (notify.example.com)                     │
+│  • Root   : / -> 302 /admin                                                 │
 │  • Public : /api/v1/*, /health                                              │
-│  • Private: /admin (Static SPA), /api/admin/*, /docs, /admin/queues         │
+│  • Admin  : /admin (Static SPA), /api/admin/*, /docs, /admin/queues         │
 └───────────────────────────────┬─────────────────────────────────────────────┘
                                 ▼
                    [Gateway API - Fastify (:4000)]
@@ -192,7 +193,7 @@ notification-gateway/
 
 * **Aturan Validasi:** Wajib menyertakan salah satu dari `message` **atau** `template_slug`. Jika `schedule_at` diisi, respon `202 Accepted` mengembalikan `status: "scheduled"` dan `scheduled_at`.
 
-#### B. Admin Dashboard API Tambahan v1.2 (`/api/admin/*` — Khusus Private Allowlist + Admin Auth)
+#### B. Admin Dashboard API Tambahan v1.2 (`/api/admin/*` — HTTPS + Admin Session Auth)
 
 *(Melengkapi 10 endpoint Admin API v1.1.1)*
 
@@ -231,9 +232,10 @@ Jika `webhook_url` dikonfigurasi pada project, worker mengirim `POST` JSON denga
 
 ## 5. Kebutuhan Infrastruktur & Deployment
 
-### 5.1 Reverse Proxy & Isolasi
+### 5.1 Reverse Proxy & Model Keamanan 2 Lapis
 
-* Hanya `/api/v1/` dan `/health` terbuka publik; `/admin`, `/api/admin/`, `/docs`, dan `/admin/queues` dibatasi pada reverse proxy menggunakan allowlist IP/VPN privat Anda (`allow <ADMIN_CIDR>; deny all;`).
+* **Lapis Infrastruktur (Privat / VPN Only):** Akses SSH server hanya melalui jaringan VPN privat, sementara container `postgres`, `redis`, dan `waha` terisolasi penuh di Docker internal network (zero host port exposure pada `docker-compose.prod.yml`).
+* **Lapis Aplikasi Web (Publik via HTTPS):** `/api/v1/`, `/health`, `/admin`, `/api/admin/`, `/docs`, dan `/admin/queues` dapat diakses secara publik via HTTPS (root `/` redirect `302` ke `/admin`) agar dashboard dapat dibuka dari laptop maupun HP tanpa VPN. Keamanan dijaga oleh password kuat, cookie `ngw_admin_session` (*HttpOnly* + *Secure*), rate limit login `10/15m` (dengan anti-spoofing `X-Forwarded-For $remote_addr` di Nginx), serta `X-API-Key` untuk Public API. IP/VPN allowlist pada `/admin` bersifat **opsional** di `nginx/notify.conf.example` (membutuhkan Split-DNS dan mematikan *Browser Secure DNS / DoH* jika diaktifkan).
 
 ### 5.2 Anggaran Resource Docker Compose (Guardrail < 2.5 GB RAM)
 
@@ -276,6 +278,10 @@ LOG_PAYLOAD_RETENTION_DAYS=14
 | **Pertumbuhan Ukuran `payload_json` di PostgreSQL** | Disk NVMe membengkak jika banyak log lama | BullMQ repeatable job harian mengosongkan `payload_json = NULL` pada log `sent`/`failed` yang lebih tua dari `LOG_PAYLOAD_RETENTION_DAYS` (`14 hari`), sementara metadata audit tetap tersimpan. |
 
 ## 7. Changelog
+
+### Versi 1.3.0 (2026-12-30) — P0 Delivery Controls & Security Audit Hardening
+* **P0 Public API & Worker Controls:** Menambahkan `priority` (`high` / `normal` / `low`), per-project **Quiet Hours** (`quiet_hours_enabled`, `quiet_hours_start`, `quiet_hours_end`, `quiet_hours_tz` + `bypass_quiet_hours`), kuota WA per-jam/per-hari (`WAHA_MAX_PER_HOUR`, `WAHA_MAX_PER_DAY`) dengan auto-defer, `POST /api/v1/notify/batch` (maks 50 item), dan `GET /api/v1/status`.
+* **Security Audit Patches:** Proteksi CSRF same-origin pada route admin berbasis cookie, perbaikan path traversal prefix-collision di SPA static route, penyatuan validasi attachment SSRF/MIME di `NotificationService`, validasi UUID param admin (`400 INVALID_ID`), penolakan secret default/duplikat pada `NODE_ENV=production`, perbaikan TTL rate-limit login Redis, serta defense-in-depth security headers di Fastify.
 
 ### Versi 1.2.2 (2026-12-28) — Pre-Deploy Security & Contract Hardening
 * **Isolasi Tenant WA Groups:** Menghapus `GET /api/v1/wa/groups` dari Public API (pengambilan ID grup `@g.us` hanya melalui Admin Dashboard `GET /api/admin/waha/groups`).

@@ -5,7 +5,13 @@ import { generateApiKey } from "../../core/utils/crypto";
 import { CryptoService } from "../../core/services/crypto.service";
 import { validateWebhookUrlSync } from "../../core/services/webhook.service";
 import { validateSmtpHost } from "../../core/services/ssrf.service";
+import { isValidTimeHHMM, isValidTimezone } from "../../core/services/quiet-hours.service";
 import { SmtpEmailAdapter } from "../../adapters/email/smtp.adapter";
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isValidUuid(id: string): boolean {
+  return UUID_REGEX.test(id);
+}
 
 const optionalEmailSchema = z.preprocess(
   (val) => (typeof val === "string" && val.trim() === "" ? null : val),
@@ -22,11 +28,32 @@ const smtpFieldsSchema = {
   smtp_from_email: optionalEmailSchema
 };
 
+const quietHoursFieldsSchema = {
+  quiet_hours_enabled: z.boolean().optional(),
+  quiet_hours_start: z
+    .string()
+    .trim()
+    .refine((v) => isValidTimeHHMM(v), "Format quiet_hours_start harus HH:MM (mis. 08:00)")
+    .optional(),
+  quiet_hours_end: z
+    .string()
+    .trim()
+    .refine((v) => isValidTimeHHMM(v), "Format quiet_hours_end harus HH:MM (mis. 20:00)")
+    .optional(),
+  quiet_hours_tz: z
+    .string()
+    .trim()
+    .max(64)
+    .refine((v) => isValidTimezone(v), "Timezone IANA tidak valid (mis. Asia/Jakarta)")
+    .optional()
+};
+
 const createProjectSchema = z.object({
   name: z.string().trim().min(2, "Nama project minimal 2 karakter").max(100),
   rate_limit_per_min: z.coerce.number().int().min(1).max(10000).default(30),
   webhook_url: z.string().trim().max(500).nullable().optional(),
-  ...smtpFieldsSchema
+  ...smtpFieldsSchema,
+  ...quietHoursFieldsSchema
 });
 
 const updateProjectSchema = z.object({
@@ -34,7 +61,8 @@ const updateProjectSchema = z.object({
   rate_limit_per_min: z.coerce.number().int().min(1).max(10000).optional(),
   is_active: z.boolean().optional(),
   webhook_url: z.string().trim().max(500).nullable().optional(),
-  ...smtpFieldsSchema
+  ...smtpFieldsSchema,
+  ...quietHoursFieldsSchema
 });
 
 const testSmtpSchema = z
@@ -88,6 +116,11 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
 
   // 1b. GET /api/admin/projects/:id
   app.get<{ Params: { id: string } }>("/api/admin/projects/:id", async (request, reply) => {
+    if (!isValidUuid(request.params.id)) {
+      return reply.code(400).send({
+        error: { code: "INVALID_ID", message: "Format ID project harus UUID valid." }
+      });
+    }
     const project = await prisma.project.findUnique({
       where: { id: request.params.id },
       select: {
@@ -105,6 +138,10 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
         smtpPassEnc: true,
         smtpFromName: true,
         smtpFromEmail: true,
+        quietHoursEnabled: true,
+        quietHoursStart: true,
+        quietHoursEnd: true,
+        quietHoursTz: true,
         createdAt: true,
         updatedAt: true,
         _count: { select: { logs: true } }
@@ -133,6 +170,10 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
       smtp_from_name: project.smtpFromName,
       smtp_from_email: project.smtpFromEmail,
       has_smtp_pass: Boolean(project.smtpPassEnc),
+      quiet_hours_enabled: project.quietHoursEnabled,
+      quiet_hours_start: project.quietHoursStart,
+      quiet_hours_end: project.quietHoursEnd,
+      quiet_hours_tz: project.quietHoursTz,
       total_logs: project._count.logs,
       created_at: project.createdAt.toISOString(),
       updated_at: project.updatedAt.toISOString()
@@ -197,7 +238,11 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
         smtpUser: smtpHost ? (parsed.data.smtp_user?.trim() || null) : null,
         smtpPassEnc,
         smtpFromName: smtpHost ? (parsed.data.smtp_from_name?.trim() || null) : null,
-        smtpFromEmail: smtpHost ? (parsed.data.smtp_from_email?.trim() || null) : null
+        smtpFromEmail: smtpHost ? (parsed.data.smtp_from_email?.trim() || null) : null,
+        quietHoursEnabled: parsed.data.quiet_hours_enabled ?? false,
+        quietHoursStart: parsed.data.quiet_hours_start ?? "08:00",
+        quietHoursEnd: parsed.data.quiet_hours_end ?? "20:00",
+        quietHoursTz: parsed.data.quiet_hours_tz ?? "Asia/Jakarta"
       }
     });
 
@@ -217,6 +262,11 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
 
   // 3. PATCH /api/admin/projects/:id
   app.patch<{ Params: { id: string } }>("/api/admin/projects/:id", async (request, reply) => {
+    if (!isValidUuid(request.params.id)) {
+      return reply.code(400).send({
+        error: { code: "INVALID_ID", message: "Format ID project harus UUID valid." }
+      });
+    }
     const parsed = updateProjectSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({
@@ -247,6 +297,10 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
       smtpPassEnc?: string | null;
       smtpFromName?: string | null;
       smtpFromEmail?: string | null;
+      quietHoursEnabled?: boolean;
+      quietHoursStart?: string;
+      quietHoursEnd?: string;
+      quietHoursTz?: string;
     } = {};
 
     if (parsed.data.name !== undefined) updateData.name = parsed.data.name;
@@ -316,6 +370,19 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
       }
     }
 
+    if (parsed.data.quiet_hours_enabled !== undefined) {
+      updateData.quietHoursEnabled = parsed.data.quiet_hours_enabled;
+    }
+    if (parsed.data.quiet_hours_start !== undefined) {
+      updateData.quietHoursStart = parsed.data.quiet_hours_start;
+    }
+    if (parsed.data.quiet_hours_end !== undefined) {
+      updateData.quietHoursEnd = parsed.data.quiet_hours_end;
+    }
+    if (parsed.data.quiet_hours_tz !== undefined) {
+      updateData.quietHoursTz = parsed.data.quiet_hours_tz;
+    }
+
     const updated = await prisma.project.update({
       where: { id: request.params.id },
       data: updateData
@@ -330,6 +397,10 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
       webhook_url: updated.webhookUrl,
       has_webhook_secret: Boolean(updated.webhookSecretEnc),
       has_custom_smtp: Boolean(updated.smtpHost),
+      quiet_hours_enabled: updated.quietHoursEnabled,
+      quiet_hours_start: updated.quietHoursStart,
+      quiet_hours_end: updated.quietHoursEnd,
+      quiet_hours_tz: updated.quietHoursTz,
       ...(newWebhookSecret ? { webhook_secret: newWebhookSecret } : {}),
       updated_at: updated.updatedAt.toISOString()
     });
@@ -337,6 +408,11 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
 
   // 4. DELETE /api/admin/projects/:id (soft-deactivate if logs exist, otherwise delete)
   app.delete<{ Params: { id: string } }>("/api/admin/projects/:id", async (request, reply) => {
+    if (!isValidUuid(request.params.id)) {
+      return reply.code(400).send({
+        error: { code: "INVALID_ID", message: "Format ID project harus UUID valid." }
+      });
+    }
     const existing = await prisma.project.findUnique({
       where: { id: request.params.id },
       include: { _count: { select: { logs: true } } }
@@ -366,6 +442,11 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
 
   // 5. POST /api/admin/projects/:id/rotate-key
   app.post<{ Params: { id: string } }>("/api/admin/projects/:id/rotate-key", async (request, reply) => {
+    if (!isValidUuid(request.params.id)) {
+      return reply.code(400).send({
+        error: { code: "INVALID_ID", message: "Format ID project harus UUID valid." }
+      });
+    }
     const existing = await prisma.project.findUnique({ where: { id: request.params.id } });
     if (!existing) {
       return reply.code(404).send({
@@ -403,6 +484,11 @@ export async function registerAdminProjectsRoutes(app: FastifyInstance): Promise
 
   // 6. POST /api/admin/projects/:id/test-smtp
   app.post<{ Params: { id: string } }>("/api/admin/projects/:id/test-smtp", async (request, reply) => {
+    if (!isValidUuid(request.params.id)) {
+      return reply.code(400).send({
+        error: { code: "INVALID_ID", message: "Format ID project harus UUID valid." }
+      });
+    }
     const parsed = testSmtpSchema.safeParse(request.body);
     if (!parsed.success) {
       return reply.code(400).send({

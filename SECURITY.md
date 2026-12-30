@@ -17,13 +17,16 @@ You can expect an initial acknowledgement within **48 hours** and a remediation 
 
 When self-hosting this gateway in production, follow these mandatory guardrails:
 
-1. **Zero-Exposure Internal Services**
+1. **Infrastructure Layer (Private / VPN Only)**
+   - Restrict server SSH access to your private VPN/management network (e.g., NetBird or WireGuard).
    - Deploy with `docker-compose.yml` + `docker-compose.prod.yml` so `postgres`, `redis`, and `waha` bind **no host ports** (`ports: !reset []`) and communicate strictly over the internal Docker bridge network.
    - Bind `gateway-api` strictly to loopback (`127.0.0.1:4100:4000`) behind a TLS-terminating reverse proxy (e.g., Nginx).
 
-2. **Admin & Observability Isolation**
-   - Restrict `/admin`, `/api/admin/`, `/docs`, and `/admin/queues` at your reverse proxy layer using a private IP/VPN allowlist paired with `deny all;`.
-   - Never expose `/admin/queues` or `/docs` to the public internet.
+2. **Web Application Layer (Public via HTTPS)**
+   - Serve `/admin`, `/api/admin/`, `/docs`, `/admin/queues`, `/api/v1/`, and `/health` over HTTPS so operators can access `/admin` from any laptop or phone without requiring a VPN.
+   - Protect admin routes with a strong `ADMIN_BASIC_PASS`, `HttpOnly` + `Secure` HMAC-signed session cookies (`ngw_admin_session`), and per-IP login rate limiting (`10` failed attempts / `15` minutes).
+   - Set `proxy_set_header X-Forwarded-For $remote_addr;` when Nginx acts as the direct edge proxy so clients cannot spoof their IP against the login rate limiter.
+   - *(Optional)* If you choose to add an IP/VPN allowlist on `/admin` in Nginx, note that it requires Split-DNS and disabling Browser Secure DNS (DoH) on client devices.
 
 3. **Secret Management & Rotation**
    - Generate independent 32-byte random hex secrets (`openssl rand -hex 32`) for `APP_ENCRYPTION_KEY` (AES-256-GCM DB encryption) and `ADMIN_SESSION_SECRET` (HMAC-SHA256 admin session cookies).

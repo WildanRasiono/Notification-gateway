@@ -20,6 +20,8 @@ const envSchema = z.object({
   WAHA_SESSION_NAME: z.string().min(1).default("default"),
   WAHA_MIN_DELAY_MS: z.coerce.number().int().min(500).default(2500),
   WAHA_MAX_DELAY_MS: z.coerce.number().int().min(500).default(5000),
+  WAHA_MAX_PER_HOUR: z.coerce.number().int().min(0).default(0),
+  WAHA_MAX_PER_DAY: z.coerce.number().int().min(0).default(0),
 
   SMTP_HOST: z.string().min(1, "SMTP_HOST wajib diisi"),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
@@ -46,9 +48,42 @@ const envSchema = z.object({
   ATTACHMENT_MAX_BYTES: z.coerce.number().int().positive().default(10485760),
   ATTACHMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
   LOG_PAYLOAD_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(14)
-}).refine((data) => data.WAHA_MAX_DELAY_MS >= data.WAHA_MIN_DELAY_MS, {
-  message: "WAHA_MAX_DELAY_MS harus >= WAHA_MIN_DELAY_MS",
-  path: ["WAHA_MAX_DELAY_MS"]
+}).superRefine((data, ctx) => {
+  if (data.WAHA_MAX_DELAY_MS < data.WAHA_MIN_DELAY_MS) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "WAHA_MAX_DELAY_MS harus >= WAHA_MIN_DELAY_MS",
+      path: ["WAHA_MAX_DELAY_MS"]
+    });
+  }
+  if (data.NODE_ENV === "production") {
+    const isPlaceholder = (val: string) =>
+      val.startsWith("dev_only_fallback_") ||
+      val.toLowerCase().includes("replace_with") ||
+      val.toLowerCase().includes("change_me");
+
+    if (isPlaceholder(data.APP_ENCRYPTION_KEY)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "APP_ENCRYPTION_KEY wajib diisi secret acak di production (bukan default/placeholder)",
+        path: ["APP_ENCRYPTION_KEY"]
+      });
+    }
+    if (isPlaceholder(data.ADMIN_SESSION_SECRET)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "ADMIN_SESSION_SECRET wajib diisi secret acak di production (bukan default/placeholder)",
+        path: ["ADMIN_SESSION_SECRET"]
+      });
+    }
+    if (data.APP_ENCRYPTION_KEY === data.ADMIN_SESSION_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "ADMIN_SESSION_SECRET harus berbeda dari APP_ENCRYPTION_KEY di production",
+        path: ["ADMIN_SESSION_SECRET"]
+      });
+    }
+  }
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

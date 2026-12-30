@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "../../db/prisma";
 
 const SLUG_REGEX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const listTemplatesQuerySchema = z.object({
   channel: z.enum(["whatsapp", "email"]).optional()
@@ -70,6 +71,11 @@ export async function registerAdminTemplatesRoutes(app: FastifyInstance): Promis
   app.get<{ Params: { id: string } }>(
     "/api/admin/projects/:id/templates",
     async (request, reply) => {
+      if (!UUID_REGEX.test(request.params.id)) {
+        return reply.code(400).send({
+          error: { code: "INVALID_ID", message: "Format ID project harus UUID valid." }
+        });
+      }
       const parsedQuery = listTemplatesQuerySchema.safeParse(request.query ?? {});
       if (!parsedQuery.success) {
         return reply.code(400).send({
@@ -108,6 +114,11 @@ export async function registerAdminTemplatesRoutes(app: FastifyInstance): Promis
   app.post<{ Params: { id: string } }>(
     "/api/admin/projects/:id/templates",
     async (request, reply) => {
+      if (!UUID_REGEX.test(request.params.id)) {
+        return reply.code(400).send({
+          error: { code: "INVALID_ID", message: "Format ID project harus UUID valid." }
+        });
+      }
       const parsed = createTemplateSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.code(400).send({
@@ -166,6 +177,11 @@ export async function registerAdminTemplatesRoutes(app: FastifyInstance): Promis
   app.patch<{ Params: { template_id: string } }>(
     "/api/admin/templates/:template_id",
     async (request, reply) => {
+      if (!UUID_REGEX.test(request.params.template_id)) {
+        return reply.code(400).send({
+          error: { code: "INVALID_ID", message: "Format template_id harus UUID valid." }
+        });
+      }
       const parsed = updateTemplateSchema.safeParse(request.body);
       if (!parsed.success) {
         return reply.code(400).send({
@@ -222,6 +238,11 @@ export async function registerAdminTemplatesRoutes(app: FastifyInstance): Promis
   app.delete<{ Params: { template_id: string } }>(
     "/api/admin/templates/:template_id",
     async (request, reply) => {
+      if (!UUID_REGEX.test(request.params.template_id)) {
+        return reply.code(400).send({
+          error: { code: "INVALID_ID", message: "Format template_id harus UUID valid." }
+        });
+      }
       const existing = await prisma.messageTemplate.findUnique({
         where: { id: request.params.template_id },
         select: { id: true }

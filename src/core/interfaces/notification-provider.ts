@@ -1,4 +1,5 @@
 export type ChannelType = "whatsapp" | "email";
+export type NotificationPriority = "high" | "normal" | "low";
 
 export interface NotificationAttachment {
   url: string;

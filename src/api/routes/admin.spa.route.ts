@@ -48,11 +48,16 @@ export async function registerAdminSpaRoutes(app: FastifyInstance): Promise<void
     }
 
     const safeRelPath = path.normalize(wildcard).replace(/^(\.\.(\/|\\|$))+/, "");
-    const candidatePath = path.join(distDir, safeRelPath);
+    const candidatePath = path.resolve(distDir, safeRelPath);
+    const relativeToDist = path.relative(distDir, candidatePath);
+    const isInsideDist =
+      relativeToDist !== "" &&
+      !relativeToDist.startsWith("..") &&
+      !path.isAbsolute(relativeToDist);
 
     if (
       safeRelPath &&
-      candidatePath.startsWith(distDir) &&
+      isInsideDist &&
       fs.existsSync(candidatePath) &&
       fs.statSync(candidatePath).isFile()
     ) {

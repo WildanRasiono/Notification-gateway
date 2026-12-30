@@ -1,6 +1,6 @@
 import { Queue } from "bullmq";
 import { createBullMqConnection } from "../db/redis";
-import { ChannelType, NotificationPayload } from "../core/interfaces/notification-provider";
+import { ChannelType, NotificationPayload, NotificationPriority } from "../core/interfaces/notification-provider";
 
 export const WHATSAPP_QUEUE_NAME = "notifications-whatsapp";
 export const EMAIL_QUEUE_NAME = "notifications-email";
@@ -56,12 +56,29 @@ export function getDeadLetterQueue(): Queue<NotificationPayload & { failedReason
   return dlqQueue;
 }
 
+export function mapPriorityToBullMq(priority?: NotificationPriority): number {
+  switch (priority) {
+    case "high":
+      return 1;
+    case "low":
+      return 10;
+    case "normal":
+    default:
+      return 5;
+  }
+}
+
 export async function enqueueNotificationJob(
   payload: NotificationPayload,
-  options?: { delayMs?: number }
+  options?: { delayMs?: number; priority?: NotificationPriority }
 ): Promise<void> {
   const delay = options?.delayMs && options.delayMs > 0 ? options.delayMs : undefined;
-  const jobOptions = delay !== undefined ? { jobId: payload.jobId, delay } : { jobId: payload.jobId };
+  const priority = mapPriorityToBullMq(options?.priority);
+  const jobOptions = {
+    jobId: payload.jobId,
+    priority,
+    ...(delay !== undefined ? { delay } : {})
+  };
 
   if (payload.channel === "whatsapp") {
     await getWhatsappQueue().add("send-whatsapp", payload, jobOptions);

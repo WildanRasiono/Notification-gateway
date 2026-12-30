@@ -12,7 +12,7 @@ This project follows the **"Public Code, Private Config"** 1-repository workflow
 | `docker-compose.yml`, `docker-compose.prod.yml`, `scripts/deploy.sh` | Git repository (`main`) | Yes |
 | `.env.example`, `nginx/notify.conf.example` | Git repository (`main`) | Yes |
 | `.env` (real DB/Redis/WAHA passwords, `APP_ENCRYPTION_KEY`, `ADMIN_SESSION_SECRET`) | Server only (`chmod 600 .env`) | **No** (`.gitignore`) |
-| `/etc/nginx/sites-available/*.conf` (real domain, TLS certs, VPN allowlist) | Server only | **No** (`.gitignore`) |
+| `/etc/nginx/sites-available/*.conf` (real domain, TLS certs, optional IP allowlist) | Server only | **No** (`.gitignore`) |
 | Database backups (`backups/*.sql.gz`) & Docker volumes (`pg_data`, `redis_data`, `waha_sessions`) | Server only | **No** (`.gitignore`) |
 
 ---
@@ -58,8 +58,11 @@ This project follows the **"Public Code, Private Config"** 1-repository workflow
    - `BACKUP_DIR=/var/backups/notification-gateway ./scripts/deploy.sh` — override backup destination.
 
 4. **Configure your Reverse Proxy + TLS (Private Config on Host):**
-   - Use `nginx/notify.conf.example` as a starting point in your private server configuration.
-   - Terminate TLS (e.g., via Certbot) and restrict `/admin`, `/api/admin/`, `/docs`, and `/admin/queues` to your own private admin IP/VPN allowlist (`allow <ADMIN_CIDR>; deny all;`).
+   - Use `nginx/notify.conf.example` as a starting point in your private server configuration and terminate TLS (e.g., via Certbot).
+   - **Two-Layer Security Model:**
+     - **Infrastructure Layer (Private / VPN Only):** Keep server SSH restricted to your VPN/management network, and keep PostgreSQL, Redis, and WAHA isolated with zero host port exposure.
+     - **Web Application Layer (Public via HTTPS):** By default, `/admin`, `/api/admin/`, `/docs`, `/admin/queues`, `/api/v1/`, and `/health` are publicly accessible over HTTPS (and `/` redirects `302` to `/admin`) so you can open `/admin` from any laptop or phone without a VPN. Admin routes are protected by strong credentials, `HttpOnly` + `Secure` session cookies (`ngw_admin_session`), and login rate limiting (`10/15m`, using anti-spoofing `X-Forwarded-For $remote_addr`).
+     - **Optional IP/VPN Allowlist:** Commented out by default in `nginx/notify.conf.example`. Only enable `allow <VPN_CIDR>; deny all;` if you also configure Split-DNS and disable Browser Secure DNS (DoH).
 
 ---
 

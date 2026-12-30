@@ -15,6 +15,7 @@ Designed to run reliably on a modest `2 vCPU / 8 GB RAM` VPS with a total contai
 - **Asynchronous Queue + Retry + DLQ:** BullMQ queues return `202 Accepted` immediately, with 3x exponential backoff retries and a Dead Letter Queue (`/admin/queues`).
 - **Idempotency Guard:** `Idempotency-Key` header (24h Redis TTL) prevents duplicate sends during client network retries.
 - **Templates & XSS-Safe Rendering:** Per-project WhatsApp and Email templates (`{{variable}}`) with automatic HTML escaping for email bodies.
+- **Priority Queue, Quiet Hours & Batch Enqueue:** Supports `priority` (`high` / `normal` / `low`), per-project WhatsApp Quiet Hours (auto-defer outside safe hours), hourly/daily WA anti-ban quotas (`WAHA_MAX_PER_HOUR`, `WAHA_MAX_PER_DAY`), `POST /api/v1/notify/batch` (up to 50 items), and `GET /api/v1/status`.
 - **Scheduled Notifications & Cancel:** Schedule deliveries up to 30 days ahead (`schedule_at`) via BullMQ delayed jobs and cancel pending `scheduled` jobs via API or dashboard.
 - **WhatsApp Groups & Anti-Ban Random Delay:** Supports personal numbers (`E.164`) and group IDs (`@g.us`) with randomized worker delays (`WAHA_MIN_DELAY_MS`–`WAHA_MAX_DELAY_MS`) at `concurrency: 1`.
 - **Safe Attachment Delivery:** Optional HTTPS attachments (`application/pdf`, `image/*`, max `10 MB`) with SSRF DNS validation, `redirect: "error"`, and streaming byte caps.
@@ -29,7 +30,7 @@ Designed to run reliably on a modest `2 vCPU / 8 GB RAM` VPS with a total contai
 ```mermaid
 flowchart LR
     Client["Client Apps (API)"] -->|"HTTPS (X-API-Key / Bearer)"| Proxy["Reverse Proxy + TLS"]
-    Admin["Operator Browser (Private Allowlist)"] -->|"HTTPS"| Proxy
+    Admin["Operator Browser (HTTPS Login)"] -->|"HTTPS (Session Cookie)"| Proxy
     Proxy -->|"Loopback"| API["gateway-api (Fastify + Admin SPA)"]
     API --> PG[("PostgreSQL (Internal Only)")]
     API --> Redis[("Redis AOF + BullMQ (Internal Only)")]
@@ -39,7 +40,9 @@ flowchart LR
     Worker -->|"HMAC-SHA256 + Timestamp"| Client
 ```
 
-In production (`docker-compose.prod.yml`), `ngw-postgres`, `ngw-redis`, and `ngw-waha` expose **zero host ports** (`ports: !reset []`), and only `ngw-api` binds to a loopback address behind your private reverse proxy configuration.
+**Two-Layer Security Model:**
+- **Infrastructure Layer (Private / VPN Only):** Server SSH and internal containers (`ngw-postgres`, `ngw-redis`, `ngw-waha`) are completely isolated — in production (`docker-compose.prod.yml`), internal services expose **zero host ports** (`ports: !reset []`), and only `ngw-api` binds to loopback (`127.0.0.1:4100`).
+- **Web Application Layer (Public via HTTPS):** `/admin` (along with `/api/admin/`, `/docs`, `/admin/queues`, `/api/v1/`, and `/health`) is accessible from any laptop or phone over HTTPS without requiring a VPN, protected by strong admin credentials, `HttpOnly` + `Secure` HMAC-signed session cookies (`ngw_admin_session`), login rate limiting (`10/15m`), and `X-API-Key` for Public API. Optional IP/VPN allowlisting remains available in `nginx/notify.conf.example`.
 
 ---
 

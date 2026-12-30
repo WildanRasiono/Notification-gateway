@@ -1,12 +1,13 @@
 import { Prisma } from "@prisma/client";
-import { Job, Worker } from "bullmq";
+import { DelayedError, Job, Worker } from "bullmq";
 import { getEnv } from "../config/env";
 import { prisma } from "../db/prisma";
-import { createBullMqConnection } from "../db/redis";
+import { createBullMqConnection, getRedisConnection } from "../db/redis";
 import { NotificationPayload, NotificationProvider } from "../core/interfaces/notification-provider";
 import { WahaWhatsAppAdapter } from "../adapters/whatsapp/waha.adapter";
 import { SmtpEmailAdapter } from "../adapters/email/smtp.adapter";
 import { WebhookService } from "../core/services/webhook.service";
+import { checkAndConsumeWaQuota } from "../core/services/wa-quota.service";
 import {
   EMAIL_QUEUE_NAME,
   WHATSAPP_QUEUE_NAME,
@@ -37,7 +38,8 @@ interface DelayRange {
 async function processJob(
   job: Job<NotificationPayload>,
   provider: NotificationProvider,
-  delayRange?: DelayRange
+  delayRange?: DelayRange,
+  token?: string
 ): Promise<void> {
   const { jobId } = job.data;
   const attemptNumber = job.attemptsMade + 1;
@@ -48,6 +50,33 @@ async function processJob(
   });
   if (existing?.status === "cancelled") {
     return;
+  }
+
+  // WhatsApp hourly/daily quota guard: defer cleanly without counting as failed attempt
+  if (job.data.channel === "whatsapp") {
+    const env = getEnv();
+    if (env.WAHA_MAX_PER_HOUR > 0 || env.WAHA_MAX_PER_DAY > 0) {
+      const quota = await checkAndConsumeWaQuota(
+        getRedisConnection(),
+        env.WAHA_MAX_PER_HOUR,
+        env.WAHA_MAX_PER_DAY
+      );
+      if (!quota.allowed && quota.retryAfterMs) {
+        const nextRun = new Date(Date.now() + quota.retryAfterMs);
+        await prisma.notificationLog.update({
+          where: { id: jobId },
+          data: {
+            status: "scheduled",
+            scheduledAt: nextRun
+          }
+        });
+        console.warn(
+          `[WA Worker] Kuota WA tercapai (${quota.reason}); menunda job ${jobId} ke ${nextRun.toISOString()}`
+        );
+        await job.moveToDelayed(nextRun.getTime(), token);
+        throw new DelayedError();
+      }
+    }
   }
 
   await prisma.notificationLog.update({
@@ -125,14 +154,19 @@ export function startNotificationWorkers() {
   const wahaAdapter = new WahaWhatsAppAdapter();
   const smtpAdapter = new SmtpEmailAdapter();
 
-  // WhatsApp Worker: concurrency = 1 + jeda acak agar aman dari deteksi spam WA
+  // WhatsApp Worker: concurrency = 1 + jeda acak + kuota jam/hari agar aman dari deteksi spam WA
   const whatsappWorker = new Worker<NotificationPayload>(
     WHATSAPP_QUEUE_NAME,
-    async (job) =>
-      processJob(job, wahaAdapter, {
-        minMs: env.WAHA_MIN_DELAY_MS,
-        maxMs: env.WAHA_MAX_DELAY_MS
-      }),
+    async (job, token) =>
+      processJob(
+        job,
+        wahaAdapter,
+        {
+          minMs: env.WAHA_MIN_DELAY_MS,
+          maxMs: env.WAHA_MAX_DELAY_MS
+        },
+        token
+      ),
     {
       connection: createBullMqConnection(),
       concurrency: 1

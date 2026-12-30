@@ -76,7 +76,8 @@ export async function registerAdminAuthRoutes(app: FastifyInstance): Promise<voi
 
     if (!userOk || !passOk) {
       const count = await redis.incr(rlKey);
-      if (count === 1) {
+      const ttl = count === 1 ? -1 : await redis.ttl(rlKey);
+      if (count === 1 || ttl === -1) {
         await redis.expire(rlKey, LOGIN_RATE_LIMIT_WINDOW_SECONDS);
       }
       return reply.code(401).send({

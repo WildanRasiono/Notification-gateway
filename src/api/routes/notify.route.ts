@@ -1,13 +1,16 @@
 import { FastifyInstance } from "fastify";
 import { z } from "zod";
+import { getEnv } from "../../config/env";
 import { prisma } from "../../db/prisma";
 import { getRedisConnection } from "../../db/redis";
+import { WahaWhatsAppAdapter } from "../../adapters/whatsapp/waha.adapter";
 import { IdempotencyService } from "../../core/services/idempotency.service";
 import {
   NotificationInputError,
   NotificationService
 } from "../../core/services/notification.service";
 import { validateAttachmentMetaSync } from "../../core/services/ssrf.service";
+import { getWaQuotaSnapshot } from "../../core/services/wa-quota.service";
 import { normalizeWhatsAppRecipient } from "../../core/utils/phone";
 import { removeNotificationJob } from "../../queue/notification.queue";
 import { apiKeyMiddleware } from "../middlewares/api-key.middleware";
@@ -31,7 +34,9 @@ const sharedOptionalFields = {
   template_slug: z.string().trim().min(1).max(80).optional(),
   variables: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
   attachment: attachmentSchema.optional(),
-  schedule_at: z.string().datetime({ offset: true, message: "schedule_at harus berupa ISO datetime" }).optional()
+  schedule_at: z.string().datetime({ offset: true, message: "schedule_at harus berupa ISO datetime" }).optional(),
+  priority: z.enum(["high", "normal", "low"]).optional(),
+  bypass_quiet_hours: z.boolean().optional()
 };
 
 const notifyBodySchema = z
@@ -106,7 +111,9 @@ export async function registerNotifyRoutes(app: FastifyInstance): Promise<void> 
                 mimetype: { type: "string" }
               }
             },
-            schedule_at: { type: "string" }
+            schedule_at: { type: "string" },
+            priority: { type: "string", enum: ["high", "normal", "low"] },
+            bypass_quiet_hours: { type: "boolean" }
           }
         },
         response: {
@@ -116,6 +123,7 @@ export async function registerNotifyRoutes(app: FastifyInstance): Promise<void> 
               job_id: { type: "string" },
               status: { type: "string", enum: ["queued", "scheduled", "duplicate_ignored"] },
               channel: { type: "string", enum: ["whatsapp", "email"] },
+              priority: { type: "string", enum: ["high", "normal", "low"] },
               scheduled_at: { type: "string" }
             }
           },
@@ -198,13 +206,16 @@ export async function registerNotifyRoutes(app: FastifyInstance): Promise<void> 
           templateSlug: data.template_slug,
           variables: data.variables,
           attachment: normalizedAttachment,
-          scheduleAt: data.schedule_at
+          scheduleAt: data.schedule_at,
+          priority: data.priority,
+          bypassQuietHours: data.bypass_quiet_hours
         });
 
         return reply.code(202).send({
           job_id: result.jobId,
           status: result.status,
           channel: result.channel,
+          ...(result.priority ? { priority: result.priority } : {}),
           ...(result.scheduledAt ? { scheduled_at: result.scheduledAt } : {})
         });
       } catch (err) {
@@ -381,6 +392,7 @@ export async function registerNotifyRoutes(app: FastifyInstance): Promise<void> 
           subject: log.subject,
           message_preview: log.messagePreview,
           status: log.status,
+          priority: log.priority,
           attempts: log.attempts,
           template_slug: log.templateSlug,
           scheduled_at: log.scheduledAt ? log.scheduledAt.toISOString() : null,
@@ -393,6 +405,177 @@ export async function registerNotifyRoutes(app: FastifyInstance): Promise<void> 
           limit,
           total,
           total_pages: Math.max(1, Math.ceil(total / limit))
+        }
+      });
+    }
+  );
+
+  // Batch Enqueue (maks 50 item per request)
+  const batchNotifySchema = z.object({
+    items: z
+      .array(z.record(z.string(), z.unknown()))
+      .min(1, "Minimal 1 item notifikasi diperlukan")
+      .max(50, "Maksimal 50 item per batch request")
+  });
+
+  app.post(
+    "/api/v1/notify/batch",
+    {
+      preHandler: [apiKeyMiddleware, rateLimitMiddleware],
+      schema: {
+        tags: ["Notifications"],
+        summary: "Kirim hingga 50 notifikasi dalam 1 batch request secara asynchronous"
+      }
+    },
+    async (request, reply) => {
+      const outer = batchNotifySchema.safeParse(request.body);
+      if (!outer.success) {
+        return reply.code(400).send({
+          error: {
+            code: "VALIDATION_ERROR",
+            message: outer.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")
+          }
+        });
+      }
+
+      const results: Array<Record<string, unknown>> = [];
+      let accepted = 0;
+      let failed = 0;
+
+      for (let idx = 0; idx < outer.data.items.length; idx++) {
+        const rawItem = outer.data.items[idx];
+        const itemIdempRaw =
+          typeof rawItem.idempotency_key === "string" && rawItem.idempotency_key.trim().length > 0
+            ? rawItem.idempotency_key.trim().slice(0, 128)
+            : undefined;
+
+        const parsedItem = notifyBodySchema.safeParse(rawItem);
+        if (!parsedItem.success) {
+          failed++;
+          results.push({
+            index: idx,
+            ok: false,
+            error: {
+              code: "VALIDATION_ERROR",
+              message: parsedItem.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")
+            }
+          });
+          continue;
+        }
+
+        const data = parsedItem.data;
+        let recipient = data.recipient.trim();
+        if (data.channel === "whatsapp") {
+          const normalized = normalizeWhatsAppRecipient(recipient);
+          if (!normalized) {
+            failed++;
+            results.push({
+              index: idx,
+              ok: false,
+              error: {
+                code: "INVALID_PHONE_NUMBER",
+                message: "Nomor WhatsApp atau ID grup (@g.us) tidak valid."
+              }
+            });
+            continue;
+          }
+          recipient = normalized.recipient;
+        }
+
+        let normalizedAttachment = data.attachment;
+        if (data.attachment) {
+          const attCheck = validateAttachmentMetaSync(data.attachment);
+          if (!attCheck.valid) {
+            failed++;
+            results.push({
+              index: idx,
+              ok: false,
+              error: {
+                code: "INVALID_ATTACHMENT",
+                message: attCheck.reason
+              }
+            });
+            continue;
+          }
+          normalizedAttachment = {
+            url: attCheck.url.toString(),
+            filename: attCheck.filename,
+            mimetype: attCheck.mimetype
+          };
+        }
+
+        try {
+          const enqueued = await notificationService.enqueue({
+            projectId: request.project!.id,
+            idempotencyKey: itemIdempRaw,
+            channel: data.channel,
+            recipient,
+            subject: data.channel === "email" ? data.subject : undefined,
+            message: data.message,
+            html: data.channel === "email" ? data.html : undefined,
+            templateSlug: data.template_slug,
+            variables: data.variables,
+            attachment: normalizedAttachment,
+            scheduleAt: data.schedule_at,
+            priority: data.priority,
+            bypassQuietHours: data.bypass_quiet_hours
+          });
+          accepted++;
+          results.push({
+            index: idx,
+            ok: true,
+            job_id: enqueued.jobId,
+            status: enqueued.status,
+            channel: enqueued.channel,
+            ...(enqueued.priority ? { priority: enqueued.priority } : {}),
+            ...(enqueued.scheduledAt ? { scheduled_at: enqueued.scheduledAt } : {})
+          });
+        } catch (err) {
+          failed++;
+          const code = err instanceof NotificationInputError ? err.code : "ENQUEUE_ERROR";
+          const message = err instanceof Error ? err.message : "Gagal memproses item batch.";
+          results.push({
+            index: idx,
+            ok: false,
+            error: { code, message }
+          });
+        }
+      }
+
+      return reply.code(202).send({
+        total: outer.data.items.length,
+        accepted,
+        failed,
+        results
+      });
+    }
+  );
+
+  // Safe read-only channel readiness status (zero tenant leakage)
+  app.get(
+    "/api/v1/status",
+    {
+      preHandler: [apiKeyMiddleware],
+      schema: {
+        tags: ["Notifications"],
+        summary: "Cek kesiapan kanal WhatsApp & Email untuk client app (read-only)"
+      }
+    },
+    async (_request, reply) => {
+      const env = getEnv();
+      const wahaAdapter = new WahaWhatsAppAdapter();
+      const [wahaHealth, quota] = await Promise.all([
+        wahaAdapter.checkHealth(),
+        getWaQuotaSnapshot(getRedisConnection(), env.WAHA_MAX_PER_HOUR, env.WAHA_MAX_PER_DAY)
+      ]);
+
+      return reply.code(200).send({
+        whatsapp: {
+          status: wahaHealth.healthy ? "working" : "offline",
+          quota
+        },
+        email: {
+          status: "ready"
         }
       });
     }

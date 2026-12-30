@@ -1,0 +1,10 @@
+-- AlterTable
+ALTER TABLE "projects"
+ADD COLUMN IF NOT EXISTS "quiet_hours_enabled" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN IF NOT EXISTS "quiet_hours_start" VARCHAR(5) NOT NULL DEFAULT '08:00',
+ADD COLUMN IF NOT EXISTS "quiet_hours_end" VARCHAR(5) NOT NULL DEFAULT '20:00',
+ADD COLUMN IF NOT EXISTS "quiet_hours_tz" VARCHAR(64) NOT NULL DEFAULT 'Asia/Jakarta';
+
+-- AlterTable
+ALTER TABLE "notification_logs"
+ADD COLUMN IF NOT EXISTS "priority" VARCHAR(10) NOT NULL DEFAULT 'normal';

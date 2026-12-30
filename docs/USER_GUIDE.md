@@ -1,4 +1,4 @@
-# Panduan Pengguna Notification Gateway (v1.2.2)
+# Panduan Pengguna Notification Gateway (v1.3.0)
 
 Panduan praktis ini menjelaskan cara menyiapkan **Notification Gateway** dari nol, mengelola konfigurasi produksi yang aman, memanfaatkan 10 *starter templates*, hingga mengintegrasikan **Public API v1** (gaya *full customize* mirip Fonnte) ke aplikasi Anda.
 
@@ -9,11 +9,11 @@ Panduan praktis ini menjelaskan cara menyiapkan **Notification Gateway** dari no
 Ikuti 5 langkah berikut setelah stack Docker Compose berjalan:
 
 ### Langkah 1 — Login ke Admin Console (`/admin`)
-1. Buka browser Anda (pastikan terhubung ke jaringan admin/VPN privat jika di server produksi) dan akses:
+1. Buka browser Anda dari laptop maupun HP melalui HTTPS (tidak wajib VPN) dan akses:
    ```
    https://notify.example.com/admin
    ```
-   *(Untuk pengembangan lokal: `http://127.0.0.1:4100/admin`)*
+   *(Membuka `https://notify.example.com` juga otomatis mengarah ke `/admin`. Untuk pengembangan lokal: `http://127.0.0.1:4100/admin`)*
 2. Masukkan **`ADMIN_BASIC_USER`** dan **`ADMIN_BASIC_PASS`** sesuai konfigurasi `.env`.
 3. Centang **Ingat saya** bila ingin sesi bertahan **7 hari** (default: **24 jam**). Sistem akan menyimpan cookie `ngw_admin_session` (*HttpOnly*, *SameSite=Lax*, ditandatangani HMAC-SHA256).
    > **Catatan Keamanan:** Login dibatasi maksimal **10 percobaan gagal per 15 menit** per IP. Cookie sesi yang sama juga berlaku untuk membuka Swagger UI (`/docs`) dan Bull Board (`/admin/queues`).
@@ -50,11 +50,11 @@ Ikuti 5 langkah berikut setelah stack Docker Compose berjalan:
 
 | Aspek | Rekomendasi | Penjelasan & Batas Sistem |
 | :--- | :--- | :--- |
-| **Delay WA Anti-Ban** | `WAHA_MIN_DELAY_MS=2500`<br>`WAHA_MAX_DELAY_MS=5000` | Worker WhatsApp berjalan dengan `concurrency: 1` dan menambahkan jeda acak di antara rentang ini setelah setiap pesan berhasil dikirim agar pola pengiriman natural dan aman dari pemblokiran. |
+| **Delay & Kuota WA Anti-Ban** | `WAHA_MIN_DELAY_MS=2500`<br>`WAHA_MAX_DELAY_MS=5000`<br>`WAHA_MAX_PER_HOUR=60`<br>`WAHA_MAX_PER_DAY=500` | Worker WhatsApp berjalan dengan `concurrency: 1`, jeda acak di antara rentang delay, serta kuota per-jam/per-hari berbasis Redis (job ditunda otomatis saat kuota tercapai tanpa gagal). Aktifkan juga **Quiet Hours** per project di Detail Project agar pesan non-urgent di malam hari otomatis digeser ke jam kirim aman (`priority: "high"` tetap terkirim segera). |
 | **Rate Limit per Use-Case** | • Nomor WA baru: `20/min`<br>• Operasional/OTP: `60/min`<br>• Email Relay khusus: `300/min` | Diatur per project melalui Redis rate limiter. Request yang melewati batas akan ditolak dengan HTTP `429 Too Many Requests`. |
 | **Attachment URL** | • Wajib `https://` publik<br>• Maksimal **10 MB** (`ATTACHMENT_MAX_BYTES=10485760`)<br>• Timeout unduh **10 detik** | MIME type yang diizinkan: `application/pdf`, `image/jpeg`, `image/png`, `image/webp`, `image/gif`. Proteksi anti-SSRF memblokir IP privat, loopback, metadata cloud, rentang CGNAT (RFC6598), serta hostname internal Docker (`waha`, `redis`, `postgres`). |
 | **Penjadwalan (`schedule_at`)** | ISO 8601 dengan offset timezone, maksimal **30 hari** ke depan | Contoh: `2026-12-30T09:00:00+07:00`. Waktu di masa lalu atau `> 30 hari` ditolak `400 Bad Request`. |
-| **Backup & Security** | • Backup PostgreSQL harian (`pg_dump`)<br>• Redis `appendonly yes` (AOF)<br>• Pisahkan `APP_ENCRYPTION_KEY` & `ADMIN_SESSION_SECRET`<br>• Batasi akses `/admin` via VPN/IP allowlist | Redis AOF menjaga job `scheduled` tetap aman saat container restart. `APP_ENCRYPTION_KEY` digunakan untuk enkripsi AES-256-GCM password SMTP & webhook secret, sedangkan `ADMIN_SESSION_SECRET` khusus untuk menandatangani cookie `ngw_admin_session`. Di reverse proxy, batasi `/admin`, `/api/admin/`, `/docs`, dan `/admin/queues` hanya untuk IP/VPN admin Anda. |
+| **Backup & Security (2 Lapis)** | • **Infrastruktur (Privat/VPN):** SSH server & container PostgreSQL/Redis/WAHA terisolasi tanpa port host publik<br>• **Web (`/admin` via HTTPS):** password kuat, cookie `HttpOnly+Secure`, rate limit login `10/15m`<br>• Backup PostgreSQL harian (`pg_dump`) & Redis AOF<br>• Pisahkan `APP_ENCRYPTION_KEY` & `ADMIN_SESSION_SECRET` | Redis AOF menjaga job `scheduled` tetap aman saat container restart. `APP_ENCRYPTION_KEY` digunakan untuk enkripsi AES-256-GCM password SMTP & webhook secret, sedangkan `ADMIN_SESSION_SECRET` khusus untuk menandatangani cookie `ngw_admin_session`. Dashboard `/admin` dapat dibuka dari laptop/HP lewat HTTPS tanpa VPN; IP/VPN allowlist di Nginx bersifat opsional (butuh Split-DNS + matikan Browser Secure DNS/DoH jika diaktifkan). |
 | **Retensi `payload_json`** | `LOG_PAYLOAD_RETENTION_DAYS=14` | Worker menjalankan repeatable job harian untuk mengosongkan `payload_json = NULL` pada log berstatus `sent`/`failed` yang lebih tua dari 14 hari (metadata audit tetap tersimpan). |
 
 ---

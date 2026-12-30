@@ -2,10 +2,13 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma";
 import {
   ChannelType,
-  NotificationAttachment
+  NotificationAttachment,
+  NotificationPriority
 } from "../interfaces/notification-provider";
 import { enqueueNotificationJob } from "../../queue/notification.queue";
 import { IdempotencyService } from "./idempotency.service";
+import { computeQuietHoursDelay } from "./quiet-hours.service";
+import { validateAttachmentMetaSync } from "./ssrf.service";
 import {
   renderTemplateContent,
   TemplateValidationError
@@ -41,35 +44,30 @@ export interface CreateNotificationInput {
   variables?: Record<string, string | number | boolean>;
   attachment?: NotificationAttachment;
   scheduleAt?: string;
+  priority?: NotificationPriority;
+  bypassQuietHours?: boolean;
 }
 
 export interface CreateNotificationResult {
   jobId: string;
   status: "queued" | "scheduled" | "duplicate_ignored";
   channel: ChannelType;
+  priority?: NotificationPriority;
   scheduledAt?: string;
 }
 
 const MAX_SCHEDULE_MS = 30 * 24 * 60 * 60 * 1000;
 
-function validateAttachment(attachment: NotificationAttachment): void {
-  if (!attachment.url || !attachment.filename || !attachment.mimetype) {
-    throw new NotificationInputError(
-      "INVALID_ATTACHMENT",
-      "Attachment harus memiliki url, filename, dan mimetype"
-    );
+function validateAttachment(attachment: NotificationAttachment): NotificationAttachment {
+  const check = validateAttachmentMetaSync(attachment);
+  if (!check.valid) {
+    throw new NotificationInputError("INVALID_ATTACHMENT", check.reason);
   }
-  try {
-    const parsedUrl = new URL(attachment.url);
-    if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
-      throw new Error("Unsupported protocol");
-    }
-  } catch {
-    throw new NotificationInputError(
-      "INVALID_ATTACHMENT",
-      "URL attachment harus berupa http atau https yang valid"
-    );
-  }
+  return {
+    url: check.url.toString(),
+    filename: check.filename,
+    mimetype: check.mimetype
+  };
 }
 
 export class NotificationService {
@@ -90,8 +88,11 @@ export class NotificationService {
       }
     }
 
+    const priority: NotificationPriority = input.priority ?? "normal";
+
+    let normalizedAttachment: NotificationAttachment | undefined;
     if (input.attachment !== undefined) {
-      validateAttachment(input.attachment);
+      normalizedAttachment = validateAttachment(input.attachment);
     }
 
     let scheduledDate: Date | undefined;
@@ -119,6 +120,32 @@ export class NotificationService {
       }
       scheduledDate = parsed;
       delayMs = parsed.getTime() - now;
+    } else if (
+      input.channel === "whatsapp" &&
+      priority !== "high" &&
+      !input.bypassQuietHours
+    ) {
+      const project = await prisma.project.findUnique({
+        where: { id: input.projectId },
+        select: {
+          quietHoursEnabled: true,
+          quietHoursStart: true,
+          quietHoursEnd: true,
+          quietHoursTz: true
+        }
+      });
+      if (project?.quietHoursEnabled) {
+        const qh = computeQuietHoursDelay(new Date(), {
+          enabled: project.quietHoursEnabled,
+          start: project.quietHoursStart,
+          end: project.quietHoursEnd,
+          tz: project.quietHoursTz
+        });
+        if (qh.delayed && qh.scheduledAt && qh.delayMs) {
+          scheduledDate = qh.scheduledAt;
+          delayMs = qh.delayMs;
+        }
+      }
     }
 
     let resolvedMessage = input.message ?? "";
@@ -175,12 +202,12 @@ export class NotificationService {
       message: resolvedMessage,
       ...(resolvedSubject !== undefined ? { subject: resolvedSubject } : {}),
       ...(resolvedHtml !== undefined ? { html: resolvedHtml } : {}),
-      ...(input.attachment !== undefined
+      ...(normalizedAttachment !== undefined
         ? {
             attachment: {
-              url: input.attachment.url,
-              filename: input.attachment.filename,
-              mimetype: input.attachment.mimetype
+              url: normalizedAttachment.url,
+              filename: normalizedAttachment.filename,
+              mimetype: normalizedAttachment.mimetype
             }
           }
         : {})
@@ -196,6 +223,7 @@ export class NotificationService {
         subject: resolvedSubject ?? null,
         messagePreview: preview,
         status,
+        priority,
         templateSlug: input.templateSlug ?? null,
         scheduledAt: scheduledDate ?? null,
         payloadJson
@@ -206,6 +234,14 @@ export class NotificationService {
       await this.idempotency.rememberJobId(input.projectId, input.idempotencyKey, log.id);
     }
 
+    const jobOpts =
+      delayMs !== undefined || priority !== "normal"
+        ? {
+            ...(delayMs !== undefined ? { delayMs } : {}),
+            ...(priority !== "normal" ? { priority } : {})
+          }
+        : undefined;
+
     await enqueueNotificationJob(
       {
         jobId: log.id,
@@ -215,15 +251,16 @@ export class NotificationService {
         subject: resolvedSubject,
         message: resolvedMessage,
         html: resolvedHtml,
-        attachment: input.attachment
+        attachment: normalizedAttachment
       },
-      delayMs !== undefined ? { delayMs } : undefined
+      jobOpts
     );
 
     return {
       jobId: log.id,
       status,
       channel: input.channel,
+      priority,
       ...(scheduledDate ? { scheduledAt: scheduledDate.toISOString() } : {})
     };
   }

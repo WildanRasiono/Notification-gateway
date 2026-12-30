@@ -20,6 +20,10 @@ export interface ProjectDetail extends AdminProject {
   smtp_from_name: string | null;
   smtp_from_email: string | null;
   has_smtp_pass: boolean;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  quiet_hours_tz: string;
 }
 
 export interface ProjectSecretResponse {
@@ -159,6 +163,10 @@ export const adminApi = {
       smtp_pass?: string | null;
       smtp_from_name?: string | null;
       smtp_from_email?: string | null;
+      quiet_hours_enabled?: boolean;
+      quiet_hours_start?: string;
+      quiet_hours_end?: string;
+      quiet_hours_tz?: string;
     }
   ) =>
     request<ProjectSecretResponse>(`/api/admin/projects/${id}`, {
