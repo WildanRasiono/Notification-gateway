@@ -15,6 +15,7 @@ Designed to run reliably on a modest `2 vCPU / 8 GB RAM` VPS with a total contai
 - **Asynchronous Queue + Retry + DLQ:** BullMQ queues return `202 Accepted` immediately, with 3x exponential backoff retries and a Dead Letter Queue (`/admin/queues`).
 - **Idempotency Guard:** `Idempotency-Key` header (24h Redis TTL) prevents duplicate sends during client network retries.
 - **Templates & XSS-Safe Rendering:** Per-project WhatsApp and Email templates (`{{variable}}`) with automatic HTML escaping for email bodies.
+- **Hybrid Multi-Device WA Pool:** Supports 1–2+ WhatsApp numbers (`INTERNAL` for high-priority/OTP, `CLIENT_POOL` for LRU round-robin & failover, `DEDICATED` per project) via `wa_devices` + optional `--profile multi-wa` secondary WAHA Core container, with transparent `.env` fallback when empty.
 - **Priority Queue, Quiet Hours & Batch Enqueue:** Supports `priority` (`high` / `normal` / `low`), per-project WhatsApp Quiet Hours (auto-defer outside safe hours), hourly/daily WA anti-ban quotas (`WAHA_MAX_PER_HOUR`, `WAHA_MAX_PER_DAY`), `POST /api/v1/notify/batch` (up to 50 items), and `GET /api/v1/status`.
 - **Scheduled Notifications & Cancel:** Schedule deliveries up to 30 days ahead (`schedule_at`) via BullMQ delayed jobs and cancel pending `scheduled` jobs via API or dashboard.
 - **WhatsApp Groups & Anti-Ban Random Delay:** Supports personal numbers (`E.164`) and group IDs (`@g.us`) with randomized worker delays (`WAHA_MIN_DELAY_MS`–`WAHA_MAX_DELAY_MS`) at `concurrency: 1`.

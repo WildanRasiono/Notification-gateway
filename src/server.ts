@@ -20,6 +20,7 @@ import { registerAdminProjectsRoutes } from "./api/routes/admin.projects.route";
 import { registerAdminTemplatesRoutes } from "./api/routes/admin.templates.route";
 import { registerAdminLogsRoutes } from "./api/routes/admin.logs.route";
 import { registerAdminWahaRoutes } from "./api/routes/admin.waha.route";
+import { registerAdminWaDevicesRoutes } from "./api/routes/admin.wa-devices.route";
 import { registerAdminAuthRoutes } from "./api/routes/admin.auth.route";
 import { registerAdminSpaRoutes } from "./api/routes/admin.spa.route";
 
@@ -55,7 +56,7 @@ export async function buildServer() {
       info: {
         title: "Multi-Tenant Notification Gateway API",
         description: "REST API terpusat untuk notifikasi WhatsApp & Email berbasis antrean.",
-        version: "1.3.0"
+        version: "1.4.0"
       }
     }
   });
@@ -103,6 +104,7 @@ export async function buildServer() {
     await registerAdminTemplatesRoutes(adminApiScope);
     await registerAdminLogsRoutes(adminApiScope);
     await registerAdminWahaRoutes(adminApiScope);
+    await registerAdminWaDevicesRoutes(adminApiScope);
   });
 
   // 6. Admin Dashboard Static SPA (/admin) - publik agar halaman Login SPA dapat dimuat

@@ -27,6 +27,19 @@ enum WebhookStatus {
   failed
 }
 
+enum WaDeviceRole {
+  ALL
+  INTERNAL
+  CLIENT_POOL
+  DEDICATED
+}
+
+enum WaDeviceStatus {
+  active
+  paused
+  cooldown
+}
+
 model Project {
   id               String            @id @default(uuid()) @db.Uuid
   name             String            @db.VarChar(100)
@@ -49,10 +62,34 @@ model Project {
   quietHoursTz      String            @default("Asia/Jakarta") @map("quiet_hours_tz") @db.VarChar(64)
   createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  logs             NotificationLog[]
-  templates        MessageTemplate[]
+  logs              NotificationLog[]
+  templates         MessageTemplate[]
+  waDevices         WaDevice[]
 
   @@map("projects")
+}
+
+model WaDevice {
+  id                String            @id @default(uuid()) @db.Uuid
+  name              String            @db.VarChar(100)
+  baseUrl           String            @map("base_url") @db.VarChar(255)
+  apiKeyEnc         String            @map("api_key_enc") @db.Text
+  sessionName       String            @default("default") @map("session_name") @db.VarChar(80)
+  role              WaDeviceRole      @default(ALL)
+  assignedProjectId String?           @map("assigned_project_id") @db.Uuid
+  maxPerHour        Int               @default(60) @map("max_per_hour")
+  maxPerDay         Int               @default(500) @map("max_per_day")
+  status            WaDeviceStatus    @default(active)
+  lastUsedAt        DateTime?         @map("last_used_at") @db.Timestamptz(6)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  assignedProject Project?          @relation(fields: [assignedProjectId], references: [id], onDelete: SetNull)
+  logs            NotificationLog[]
+
+  @@index([status, role])
+  @@index([assignedProjectId])
+  @@map("wa_devices")
 }
 
 model MessageTemplate {
@@ -89,12 +126,14 @@ model NotificationLog {
   errorMessage   String?             @map("error_message") @db.Text
   templateSlug   String?             @map("template_slug") @db.VarChar(80)
   priority       String              @default("normal") @db.VarChar(10)
+  waDeviceId     String?             @map("wa_device_id") @db.Uuid
   scheduledAt    DateTime?           @map("scheduled_at") @db.Timestamptz(6)
   payloadJson    Json?               @map("payload_json")
   createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   sentAt         DateTime?           @map("sent_at") @db.Timestamptz(6)
 
-  project Project @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  project  Project   @relation(fields: [projectId], references: [id], onDelete: Restrict)
+  waDevice WaDevice? @relation(fields: [waDeviceId], references: [id], onDelete: SetNull)
 
   @@unique([projectId, idempotencyKey])
   @@index([projectId])

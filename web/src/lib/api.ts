@@ -85,6 +85,32 @@ export interface WahaStatus {
   me: { id?: string; pushName?: string } | null;
 }
 
+export interface WaDeviceItem {
+  id: string;
+  name: string;
+  base_url: string;
+  session_name: string;
+  role: "ALL" | "INTERNAL" | "CLIENT_POOL" | "DEDICATED";
+  assigned_project_id: string | null;
+  assigned_project_name: string | null;
+  max_per_hour: number;
+  max_per_day: number;
+  status: "active" | "paused" | "cooldown";
+  quota: {
+    hour_used: number;
+    hour_limit: number;
+    day_used: number;
+    day_limit: number;
+  };
+  live: {
+    healthy: boolean;
+    status: string;
+    me?: { id?: string; pushName?: string } | null;
+  } | null;
+  last_used_at: string | null;
+  created_at: string;
+}
+
 let unauthorizedHandler: (() => void) | null = null;
 
 export function setUnauthorizedHandler(cb: (() => void) | null): void {
@@ -137,6 +163,53 @@ export const adminApi = {
     request<{ status: string }>("/api/admin/waha/restart", {
       method: "POST",
       body: JSON.stringify({ action })
+    }),
+  getWaDevices: (includeStatus = true) =>
+    request<{ data: WaDeviceItem[] }>(
+      `/api/admin/wa-devices${includeStatus ? "?include_status=true" : ""}`
+    ),
+  seedDefaultWaDevice: () =>
+    request<{ seeded: boolean; id: string; message?: string }>(
+      "/api/admin/wa-devices/seed-default",
+      { method: "POST", body: JSON.stringify({}) }
+    ),
+  createWaDevice: (payload: {
+    name: string;
+    base_url: string;
+    api_key: string;
+    session_name?: string;
+    role: "ALL" | "INTERNAL" | "CLIENT_POOL" | "DEDICATED";
+    assigned_project_id?: string | null;
+    max_per_hour?: number;
+    max_per_day?: number;
+  }) =>
+    request<WaDeviceItem>("/api/admin/wa-devices", {
+      method: "POST",
+      body: JSON.stringify(payload)
+    }),
+  updateWaDevice: (
+    id: string,
+    payload: Partial<{
+      name: string;
+      role: "ALL" | "INTERNAL" | "CLIENT_POOL" | "DEDICATED";
+      assigned_project_id: string | null;
+      max_per_hour: number;
+      max_per_day: number;
+      status: "active" | "paused" | "cooldown";
+    }>
+  ) =>
+    request<WaDeviceItem>(`/api/admin/wa-devices/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload)
+    }),
+  deleteWaDevice: (id: string) =>
+    request<{ deleted: boolean }>(`/api/admin/wa-devices/${id}`, {
+      method: "DELETE"
+    }),
+  restartWaDevice: (id: string) =>
+    request<{ restarted: boolean }>(`/api/admin/wa-devices/${id}/restart`, {
+      method: "POST",
+      body: JSON.stringify({})
     }),
   getProjects: () => request<{ data: AdminProject[] }>("/api/admin/projects"),
   getProject: (id: string) => request<ProjectDetail>(`/api/admin/projects/${id}`),

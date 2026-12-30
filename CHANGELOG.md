@@ -4,6 +4,16 @@ Catatan perubahan **Notification Gateway** dari versi awal hingga pembaruan terb
 
 ---
 
+## [1.4.0] - 2026-12-30
+
+### Hybrid Multi-Device WA Pool (Gratis & Open-Source)
+- **Tabel `wa_devices` & Routing Pool:** Menambahkan model `WaDevice` (`role`: `ALL`, `INTERNAL`, `CLIENT_POOL`, `DEDICATED` per project; `status`: `active`, `paused`, `cooldown`; kuota per-jam/per-hari per device) dengan enkripsi `api_key_enc` (AES-256-GCM) dan *least-recently-used* round-robin serta 1-hop failover otomatis di worker.
+- **100% Backward Compatible:** Jika tabel `wa_devices` masih kosong, worker otomatis menggunakan WAHA default dari `.env` tanpa perubahan konfigurasi.
+- **Opsional Dual WAHA Core (`--profile multi-wa`):** Menambahkan service `waha-secondary` opsional pada `docker-compose.yml` & `docker-compose.prod.yml` (tetap gratis dengan engine `NOWEB`, tidak berjalan secara default agar RAM tetap hemat).
+- **Admin API & UI Pool Manager:** Menambahkan `/api/admin/wa-devices` (CRUD, 1-klik `seed-default`, live status, proxy QR per device, restart, daftar grup) dan panel **Multi-Device WA Pool (Hybrid)** di menu *Sesi WAHA & QR*.
+
+---
+
 ## [1.3.0] - 2026-12-30
 
 ### P0 Delivery Controls & Fonnte-Grade Public API

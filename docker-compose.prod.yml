@@ -29,6 +29,16 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  waha-secondary:
+    restart: unless-stopped
+    mem_limit: 1024m
+    ports: !reset []
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   gateway-api:
     restart: unless-stopped
     mem_limit: 256m

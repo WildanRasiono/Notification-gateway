@@ -1,6 +1,6 @@
 {
   "name": "notification-gateway",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Multi-tenant asynchronous Notification Gateway (WhatsApp & Email) built with Fastify, TypeScript, BullMQ, Redis, and PostgreSQL.",
   "main": "dist/server.js",
   "scripts": {

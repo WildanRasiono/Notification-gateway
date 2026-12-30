@@ -56,6 +56,25 @@ services:
     networks:
       - ngw-internal
 
+  # Opsional: WAHA Core kedua untuk 2 nomor WA (aktifkan dengan: docker compose --profile multi-wa up -d)
+  waha-secondary:
+    image: devlikeapro/waha:latest
+    platform: linux/amd64
+    container_name: ngw-waha-secondary
+    profiles: ["multi-wa"]
+    restart: unless-stopped
+    mem_limit: 1024m
+    environment:
+      WHATSAPP_API_KEY: ${WAHA_SECONDARY_API_KEY:-${WAHA_API_KEY:?WAHA_API_KEY is required}}
+      WHATSAPP_DEFAULT_ENGINE: NOWEB
+      WHATSAPP_START_SESSION: default
+    ports:
+      - "127.0.0.1:${WAHA_SECONDARY_HOST_PORT:-13002}:3000"
+    volumes:
+      - waha_secondary_sessions:/app/.sessions
+    networks:
+      - ngw-internal
+
   gateway-api:
     build:
       context: .
@@ -104,3 +123,4 @@ volumes:
   pg_data:
   redis_data:
   waha_sessions:
+  waha_secondary_sessions:

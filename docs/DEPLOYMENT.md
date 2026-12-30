@@ -56,6 +56,7 @@ This project follows the **"Public Code, Private Config"** 1-repository workflow
    - `./scripts/deploy.sh --skip-backup` — skip pre-deploy `pg_dump`.
    - `./scripts/deploy.sh --no-cache` — rebuild Docker images without layer cache.
    - `BACKUP_DIR=/var/backups/notification-gateway ./scripts/deploy.sh` — override backup destination.
+   - **Optional 2nd WhatsApp number (`waha-secondary`):** Start with `docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile multi-wa up -d`, then register `http://waha-secondary:3000` inside `/admin` → **Sesi WAHA & QR** → **Multi-Device WA Pool**.
 
 4. **Configure your Reverse Proxy + TLS (Private Config on Host):**
    - Use `nginx/notify.conf.example` as a starting point in your private server configuration and terminate TLS (e.g., via Certbot).

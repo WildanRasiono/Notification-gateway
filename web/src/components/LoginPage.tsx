@@ -76,7 +76,7 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
                 NOTIFY // GW
               </span>
               <span className="rounded-sm border border-[var(--border-subtle)] bg-[var(--surface-subtle)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--ink-muted)]">
-                v1.3.0
+                v1.4.0
               </span>
             </div>
             <h1 id="login-heading" className="mt-3 text-lg font-bold tracking-tight text-[var(--ink)]">

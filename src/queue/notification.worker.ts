@@ -9,6 +9,11 @@ import { SmtpEmailAdapter } from "../adapters/email/smtp.adapter";
 import { WebhookService } from "../core/services/webhook.service";
 import { checkAndConsumeWaQuota } from "../core/services/wa-quota.service";
 import {
+  consumeDeviceQuota,
+  selectWaDeviceForJob
+} from "../core/services/wa-device-pool.service";
+import { NotificationPriority } from "../core/interfaces/notification-provider";
+import {
   EMAIL_QUEUE_NAME,
   WHATSAPP_QUEUE_NAME,
   getDeadLetterQueue,
@@ -46,35 +51,75 @@ async function processJob(
 
   const existing = await prisma.notificationLog.findUnique({
     where: { id: jobId },
-    select: { status: true }
+    select: { status: true, priority: true }
   });
   if (existing?.status === "cancelled") {
     return;
   }
 
-  // WhatsApp hourly/daily quota guard: defer cleanly without counting as failed attempt
+  const jobPriority = (existing?.priority as NotificationPriority | undefined) ?? "normal";
+  let activeProvider: NotificationProvider = provider;
+  let selectedDeviceId: string | undefined;
+  let selectedDeviceQuota: { maxPerHour: number; maxPerDay: number } | undefined;
+
+  // WhatsApp Multi-Device Pool selection (with transparent .env fallback when wa_devices is empty)
   if (job.data.channel === "whatsapp") {
-    const env = getEnv();
-    if (env.WAHA_MAX_PER_HOUR > 0 || env.WAHA_MAX_PER_DAY > 0) {
-      const quota = await checkAndConsumeWaQuota(
-        getRedisConnection(),
-        env.WAHA_MAX_PER_HOUR,
-        env.WAHA_MAX_PER_DAY
+    const redis = getRedisConnection();
+    const selection = await selectWaDeviceForJob({
+      projectId: job.data.projectId,
+      priority: jobPriority,
+      redis
+    });
+
+    if (selection.mode === "quota_exceeded") {
+      const nextRun = new Date(Date.now() + selection.retryAfterMs);
+      await prisma.notificationLog.update({
+        where: { id: jobId },
+        data: { status: "scheduled", scheduledAt: nextRun }
+      });
+      console.warn(
+        `[WA Worker] Semua WA device mencapai kuota (${selection.reason}); menunda job ${jobId} ke ${nextRun.toISOString()}`
       );
-      if (!quota.allowed && quota.retryAfterMs) {
-        const nextRun = new Date(Date.now() + quota.retryAfterMs);
-        await prisma.notificationLog.update({
-          where: { id: jobId },
-          data: {
-            status: "scheduled",
-            scheduledAt: nextRun
-          }
-        });
-        console.warn(
-          `[WA Worker] Kuota WA tercapai (${quota.reason}); menunda job ${jobId} ke ${nextRun.toISOString()}`
+      await job.moveToDelayed(nextRun.getTime(), token);
+      throw new DelayedError();
+    }
+
+    if (selection.mode === "no_active_device") {
+      throw new Error("Tidak ada WA device aktif yang tersedia di pool.");
+    }
+
+    if (selection.mode === "selected") {
+      selectedDeviceId = selection.device.id;
+      selectedDeviceQuota = {
+        maxPerHour: selection.device.maxPerHour,
+        maxPerDay: selection.device.maxPerDay
+      };
+      activeProvider = new WahaWhatsAppAdapter({
+        baseUrl: selection.device.baseUrl,
+        apiKey: selection.device.apiKey,
+        sessionName: selection.device.sessionName
+      });
+    } else {
+      // env_fallback: check global WAHA hourly/daily quota
+      const env = getEnv();
+      if (env.WAHA_MAX_PER_HOUR > 0 || env.WAHA_MAX_PER_DAY > 0) {
+        const quota = await checkAndConsumeWaQuota(
+          redis,
+          env.WAHA_MAX_PER_HOUR,
+          env.WAHA_MAX_PER_DAY
         );
-        await job.moveToDelayed(nextRun.getTime(), token);
-        throw new DelayedError();
+        if (!quota.allowed && quota.retryAfterMs) {
+          const nextRun = new Date(Date.now() + quota.retryAfterMs);
+          await prisma.notificationLog.update({
+            where: { id: jobId },
+            data: { status: "scheduled", scheduledAt: nextRun }
+          });
+          console.warn(
+            `[WA Worker] Kuota WA tercapai (${quota.reason}); menunda job ${jobId} ke ${nextRun.toISOString()}`
+          );
+          await job.moveToDelayed(nextRun.getTime(), token);
+          throw new DelayedError();
+        }
       }
     }
   }
@@ -83,19 +128,68 @@ async function processJob(
     where: { id: jobId },
     data: {
       status: "processing",
-      attempts: attemptNumber
+      attempts: attemptNumber,
+      ...(selectedDeviceId ? { waDeviceId: selectedDeviceId } : {})
     }
   });
 
   try {
-    await provider.send(job.data);
+    try {
+      await activeProvider.send(job.data);
+    } catch (primaryErr) {
+      // Automatic 1-hop failover to another eligible WA device in pool if available
+      if (job.data.channel === "whatsapp" && selectedDeviceId) {
+        const failover = await selectWaDeviceForJob({
+          projectId: job.data.projectId,
+          priority: jobPriority,
+          redis: getRedisConnection(),
+          excludeIds: [selectedDeviceId]
+        });
+        if (failover.mode === "selected") {
+          console.warn(
+            `[WA Worker] Failover job ${jobId} dari device ${selectedDeviceId} ke ${failover.device.name} (${failover.device.id})`
+          );
+          selectedDeviceId = failover.device.id;
+          selectedDeviceQuota = {
+            maxPerHour: failover.device.maxPerHour,
+            maxPerDay: failover.device.maxPerDay
+          };
+          const failoverAdapter = new WahaWhatsAppAdapter({
+            baseUrl: failover.device.baseUrl,
+            apiKey: failover.device.apiKey,
+            sessionName: failover.device.sessionName
+          });
+          await failoverAdapter.send(job.data);
+        } else {
+          throw primaryErr;
+        }
+      } else {
+        throw primaryErr;
+      }
+    }
+
+    if (selectedDeviceId && selectedDeviceQuota) {
+      await Promise.all([
+        consumeDeviceQuota(
+          getRedisConnection(),
+          selectedDeviceId,
+          selectedDeviceQuota.maxPerHour,
+          selectedDeviceQuota.maxPerDay
+        ),
+        prisma.waDevice.update({
+          where: { id: selectedDeviceId },
+          data: { lastUsedAt: new Date() }
+        })
+      ]);
+    }
 
     await prisma.notificationLog.update({
       where: { id: jobId },
       data: {
         status: "sent",
         sentAt: new Date(),
-        errorMessage: null
+        errorMessage: null,
+        ...(selectedDeviceId ? { waDeviceId: selectedDeviceId } : {})
       }
     });
 

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { adminApi, WahaGroup, WahaStatus } from "../lib/api";
+import { WaDevicePoolPanel } from "./WaDevicePoolPanel";
 
 interface WahaOverviewProps {
   onOpenQuickStart?: () => void;
@@ -252,6 +253,9 @@ export function WahaOverview({ onOpenQuickStart }: WahaOverviewProps) {
           </div>
         )}
       </section>
+
+      {/* Multi-Device WA Pool Manager */}
+      <WaDevicePoolPanel />
 
       {/* Bottom: Active WhatsApp Groups */}
       <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--surface)] p-6 lg:col-span-12">

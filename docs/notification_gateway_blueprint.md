@@ -1,9 +1,9 @@
-# Technical Blueprint: Multi-Tenant Notification Gateway (v1.3.0 — P0 Delivery Controls & Security Hardening)
+# Technical Blueprint: Multi-Tenant Notification Gateway (v1.4.0 — Hybrid Multi-Device WA Pool)
 
 * **Dokumen:** `docs/notification_gateway_blueprint.md`
 * **Target Stack:** Node.js 22 LTS, TypeScript, Fastify, Zod, BullMQ, Redis, PostgreSQL (Prisma), WAHA (`NOWEB`), SMTP Relay (`nodemailer`), React + Vite + Tailwind CSS (Static Admin SPA), Reverse Proxy + TLS, Docker Compose
-* **Target Resource:** `2 vCPU`, `8 GB RAM` (guardrail total `mem_limit` container `< 2.5 GB`)
-* **Status:** Open-Source Architecture & API Contract (v1.3.0)
+* **Target Resource:** `2 vCPU`, `8 GB RAM` (guardrail total `mem_limit` container `< 2.5 GB` untuk 1 WAHA; `~3.3 GB` bila `--profile multi-wa` aktif)
+* **Status:** Open-Source Architecture & API Contract (v1.4.0)
 
 ## 1. Problem Statement & Tujuan Sistem
 
@@ -278,6 +278,10 @@ LOG_PAYLOAD_RETENTION_DAYS=14
 | **Pertumbuhan Ukuran `payload_json` di PostgreSQL** | Disk NVMe membengkak jika banyak log lama | BullMQ repeatable job harian mengosongkan `payload_json = NULL` pada log `sent`/`failed` yang lebih tua dari `LOG_PAYLOAD_RETENTION_DAYS` (`14 hari`), sementara metadata audit tetap tersimpan. |
 
 ## 7. Changelog
+
+### Versi 1.4.0 (2026-12-30) — Hybrid Multi-Device WA Pool
+* **Tabel `wa_devices` & Worker Pool Router:** Mendukung 1–2+ nomor WA dengan role `ALL`, `INTERNAL` (prioritas `high`/OTP), `CLIENT_POOL` (LRU round-robin + failover), dan `DEDICATED` (khusus 1 project), kuota per-jam/per-hari per device, serta fallback otomatis ke `.env` bila pool kosong.
+* **Opsional Dual WAHA Core (`--profile multi-wa`):** Service `waha-secondary` opsional di Docker Compose (zero host exposure di produksi) + panel manajemen & scan QR multi-device di Admin Console (`/admin`).
 
 ### Versi 1.3.0 (2026-12-30) — P0 Delivery Controls & Security Audit Hardening
 * **P0 Public API & Worker Controls:** Menambahkan `priority` (`high` / `normal` / `low`), per-project **Quiet Hours** (`quiet_hours_enabled`, `quiet_hours_start`, `quiet_hours_end`, `quiet_hours_tz` + `bypass_quiet_hours`), kuota WA per-jam/per-hari (`WAHA_MAX_PER_HOUR`, `WAHA_MAX_PER_DAY`) dengan auto-defer, `POST /api/v1/notify/batch` (maks 50 item), dan `GET /api/v1/status`.

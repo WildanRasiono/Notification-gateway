@@ -12,28 +12,46 @@ interface WahaGroupRaw {
   subject?: string;
 }
 
+export interface WahaTargetConfig {
+  baseUrl: string;
+  apiKey: string;
+  sessionName: string;
+}
+
 export class WahaWhatsAppAdapter implements NotificationProvider {
   readonly name = "waha";
   readonly channel = "whatsapp" as const;
 
-  async send(payload: NotificationPayload): Promise<ProviderSendResult> {
+  constructor(private readonly target?: WahaTargetConfig) {}
+
+  private getConfig(): WahaTargetConfig {
+    if (this.target) return this.target;
     const env = getEnv();
+    return {
+      baseUrl: env.WAHA_BASE_URL,
+      apiKey: env.WAHA_API_KEY,
+      sessionName: env.WAHA_SESSION_NAME
+    };
+  }
+
+  async send(payload: NotificationPayload): Promise<ProviderSendResult> {
+    const cfg = this.getConfig();
     const chatId = payload.recipient.endsWith("@g.us")
       ? payload.recipient
       : `${payload.recipient}@c.us`;
 
-    let endpoint = `${env.WAHA_BASE_URL}/api/sendText`;
+    let endpoint = `${cfg.baseUrl}/api/sendText`;
     let requestBody: Record<string, unknown> = {
-      session: env.WAHA_SESSION_NAME,
+      session: cfg.sessionName,
       chatId,
       text: payload.message
     };
 
     if (payload.attachment) {
       const downloaded = await downloadAttachmentSafe(payload.attachment);
-      endpoint = `${env.WAHA_BASE_URL}/api/sendFile`;
+      endpoint = `${cfg.baseUrl}/api/sendFile`;
       requestBody = {
-        session: env.WAHA_SESSION_NAME,
+        session: cfg.sessionName,
         chatId,
         file: {
           mimetype: downloaded.mimetype,
@@ -48,7 +66,7 @@ export class WahaWhatsAppAdapter implements NotificationProvider {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "X-Api-Key": env.WAHA_API_KEY
+        "X-Api-Key": cfg.apiKey
       },
       body: JSON.stringify(requestBody),
       signal: AbortSignal.timeout(15_000)
@@ -67,13 +85,13 @@ export class WahaWhatsAppAdapter implements NotificationProvider {
   }
 
   async listGroups(): Promise<Array<{ id: string; name: string }>> {
-    const env = getEnv();
+    const cfg = this.getConfig();
     const response = await fetch(
-      `${env.WAHA_BASE_URL}/api/${encodeURIComponent(env.WAHA_SESSION_NAME)}/groups`,
+      `${cfg.baseUrl}/api/${encodeURIComponent(cfg.sessionName)}/groups`,
       {
         method: "GET",
         headers: {
-          "X-Api-Key": env.WAHA_API_KEY
+          "X-Api-Key": cfg.apiKey
         },
         signal: AbortSignal.timeout(15_000)
       }
@@ -103,29 +121,74 @@ export class WahaWhatsAppAdapter implements NotificationProvider {
       .filter((group): group is { id: string; name: string } => group !== null);
   }
 
-  async checkHealth(): Promise<{ healthy: boolean; status: string }> {
-    const env = getEnv();
+  async checkHealth(): Promise<{ healthy: boolean; status: string; me?: { id?: string; pushName?: string } | null }> {
+    const cfg = this.getConfig();
     try {
       const response = await fetch(
-        `${env.WAHA_BASE_URL}/api/sessions/${encodeURIComponent(env.WAHA_SESSION_NAME)}`,
+        `${cfg.baseUrl}/api/sessions/${encodeURIComponent(cfg.sessionName)}`,
         {
-          headers: { "X-Api-Key": env.WAHA_API_KEY },
+          headers: { "X-Api-Key": cfg.apiKey },
           signal: AbortSignal.timeout(5_000)
         }
       );
 
       if (!response.ok) {
-        return { healthy: false, status: `HTTP_${response.status}` };
+        return { healthy: false, status: `HTTP_${response.status}`, me: null };
       }
 
-      const data = (await response.json()) as { status?: string };
+      const data = (await response.json()) as {
+        status?: string;
+        me?: { id?: string; pushName?: string } | null;
+      };
       const sessionStatus = data.status ?? "UNKNOWN";
       return {
         healthy: sessionStatus === "WORKING",
-        status: sessionStatus
+        status: sessionStatus,
+        me: data.me ?? null
       };
     } catch {
-      return { healthy: false, status: "UNREACHABLE" };
+      return { healthy: false, status: "UNREACHABLE", me: null };
     }
+  }
+
+  async restartSession(): Promise<{ ok: boolean; status?: number; message?: string }> {
+    const cfg = this.getConfig();
+    const res = await fetch(
+      `${cfg.baseUrl}/api/sessions/${encodeURIComponent(cfg.sessionName)}/restart`,
+      {
+        method: "POST",
+        headers: { "X-Api-Key": cfg.apiKey },
+        signal: AbortSignal.timeout(10_000)
+      }
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      return { ok: false, status: res.status, message: text.slice(0, 200) };
+    }
+    return { ok: true };
+  }
+
+  async fetchQrImage(): Promise<
+    { ok: true; contentType: string; buffer: Buffer } | { ok: false; status: number; message: string }
+  > {
+    const cfg = this.getConfig();
+    const res = await fetch(
+      `${cfg.baseUrl}/api/${encodeURIComponent(cfg.sessionName)}/auth/qr?format=image`,
+      {
+        headers: { "X-Api-Key": cfg.apiKey, Accept: "image/png" },
+        signal: AbortSignal.timeout(10_000)
+      }
+    );
+    if (!res.ok) {
+      const text = await res.text().catch(() => "");
+      return {
+        ok: false,
+        status: res.status,
+        message: `QR belum tersedia (HTTP ${res.status}): ${text.slice(0, 150)}`
+      };
+    }
+    const contentType = res.headers.get("content-type") ?? "image/png";
+    const buffer = Buffer.from(await res.arrayBuffer());
+    return { ok: true, contentType, buffer };
   }
 }
