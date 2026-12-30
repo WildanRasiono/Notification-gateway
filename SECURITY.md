@@ -24,7 +24,7 @@ When self-hosting this gateway in production, follow these mandatory guardrails:
 
 2. **Web Application Layer (Public via HTTPS)**
    - Serve `/admin`, `/api/admin/`, `/docs`, `/admin/queues`, `/api/v1/`, and `/health` over HTTPS so operators can access `/admin` from any laptop or phone without requiring a VPN.
-   - Protect admin routes with a strong `ADMIN_BASIC_PASS`, `HttpOnly` + `Secure` HMAC-signed session cookies (`ngw_admin_session`), and per-IP login rate limiting (`10` failed attempts / `15` minutes).
+   - Protect admin routes with a strong `ADMIN_BASIC_PASS`, `HttpOnly` + `Secure` HMAC-signed session cookies (`ngw_admin_session`) with server-side Redis `jti` revocation (logout & logout-all), optional 2FA TOTP (`ADMIN_TOTP_SECRET`), and per-IP rate limiting (`10` failed attempts / `15` minutes) across both login and Basic Auth fallback (`ADMIN_ALLOW_BASIC_AUTH=false` recommended in production when CLI Basic Auth is unused).
    - Set `proxy_set_header X-Forwarded-For $remote_addr;` when Nginx acts as the direct edge proxy so clients cannot spoof their IP against the login rate limiter.
    - *(Optional)* If you choose to add an IP/VPN allowlist on `/admin` in Nginx, note that it requires Split-DNS and disabling Browser Secure DNS (DoH) on client devices.
 

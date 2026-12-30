@@ -11,6 +11,7 @@ Catatan perubahan **Notification Gateway** dari versi awal hingga pembaruan terb
 - **100% Backward Compatible:** Jika tabel `wa_devices` masih kosong, worker otomatis menggunakan WAHA default dari `.env` tanpa perubahan konfigurasi.
 - **Opsional Dual WAHA Core (`--profile multi-wa`):** Menambahkan service `waha-secondary` opsional pada `docker-compose.yml` & `docker-compose.prod.yml` (tetap gratis dengan engine `NOWEB`, tidak berjalan secara default agar RAM tetap hemat).
 - **Admin API & UI Pool Manager:** Menambahkan `/api/admin/wa-devices` (CRUD, 1-klik `seed-default`, live status, proxy QR per device, restart, daftar grup) dan panel **Multi-Device WA Pool (Hybrid)** di menu *Sesi WAHA & QR*.
+- **Hardening Login Web (`/admin`):** Menambahkan revokasi sesi sisi server berbasis Redis (`jti` saat logout + tombol/endpoint **Logout Semua Perangkat** `POST /api/admin/auth/logout-all`), rate limit anti-brute-force pada jalur fallback `Authorization: Basic` (+ opsi `ADMIN_ALLOW_BASIC_AUTH=false`), serta dukungan **2FA TOTP opsional** (`ADMIN_TOTP_SECRET` RFC 6238 + input kode 6 digit otomatis di `LoginPage.tsx`).
 
 ---
 

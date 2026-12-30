@@ -1,13 +1,27 @@
 import crypto from "crypto";
+import type Redis from "ioredis";
 import { getEnv } from "../../config/env";
 
 export const ADMIN_SESSION_COOKIE = "ngw_admin_session";
+export const LOGIN_RATE_LIMIT_MAX = 10;
+export const LOGIN_RATE_LIMIT_WINDOW_SECONDS = 900;
 
 const DEFAULT_TTL_SECONDS = 86400; // 24 hours
 const REMEMBER_ME_TTL_SECONDS = 604800; // 7 days
+const REVOKED_PREFIX = "ngw:admin_revoked:";
+const REVOKED_BEFORE_KEY = "ngw:admin_revoked_before";
 
 interface AdminSessionPayload {
   u: string;
+  jti: string;
+  iat: number;
+  exp: number;
+}
+
+export interface VerifiedAdminSession {
+  username: string;
+  jti?: string;
+  iat?: number;
   exp: number;
 }
 
@@ -22,22 +36,27 @@ function signPayload(payloadBase64Url: string): string {
 export function createAdminSessionToken(
   username: string,
   rememberMe = false
-): { token: string; maxAgeSeconds: number } {
+): { token: string; maxAgeSeconds: number; jti: string } {
   const maxAgeSeconds = rememberMe ? REMEMBER_ME_TTL_SECONDS : DEFAULT_TTL_SECONDS;
+  const now = Date.now();
+  const jti = crypto.randomUUID();
   const payload: AdminSessionPayload = {
     u: username,
-    exp: Date.now() + maxAgeSeconds * 1000
+    jti,
+    iat: now,
+    exp: now + maxAgeSeconds * 1000
   };
   const payloadBase64Url = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const signatureBase64Url = signPayload(payloadBase64Url);
 
   return {
     token: `${payloadBase64Url}.${signatureBase64Url}`,
-    maxAgeSeconds
+    maxAgeSeconds,
+    jti
   };
 }
 
-export function verifyAdminSessionToken(token: string): { username: string; exp: number } | null {
+export function verifyAdminSessionToken(token: string): VerifiedAdminSession | null {
   if (!token || typeof token !== "string") return null;
 
   const parts = token.split(".");
@@ -72,9 +91,70 @@ export function verifyAdminSessionToken(token: string): { username: string; exp:
       return null;
     }
 
-    return { username: decoded.u, exp: decoded.exp };
+    return {
+      username: decoded.u,
+      jti: typeof decoded.jti === "string" ? decoded.jti : undefined,
+      iat: typeof decoded.iat === "number" ? decoded.iat : undefined,
+      exp: decoded.exp
+    };
   } catch {
     return null;
+  }
+}
+
+export async function revokeAdminSession(
+  redis: Redis,
+  jti: string | undefined,
+  expMs: number
+): Promise<void> {
+  if (!jti) return;
+  const remainingSec = Math.max(60, Math.ceil((expMs - Date.now()) / 1000));
+  await redis.set(`${REVOKED_PREFIX}${jti}`, "1", "EX", remainingSec);
+}
+
+export async function revokeAllAdminSessions(redis: Redis): Promise<void> {
+  await redis.set(REVOKED_BEFORE_KEY, String(Date.now()), "EX", REMEMBER_ME_TTL_SECONDS + 3600);
+}
+
+export async function isAdminSessionRevoked(
+  redis: Redis,
+  session: VerifiedAdminSession
+): Promise<boolean> {
+  const [jtiRevoked, revokedBeforeRaw] = await Promise.all([
+    session.jti ? redis.get(`${REVOKED_PREFIX}${session.jti}`) : Promise.resolve(null),
+    redis.get(REVOKED_BEFORE_KEY)
+  ]);
+
+  if (jtiRevoked !== null) {
+    return true;
+  }
+  if (revokedBeforeRaw !== null) {
+    const revokedBefore = Number(revokedBeforeRaw);
+    if (Number.isFinite(revokedBefore) && (session.iat ?? 0) <= revokedBefore) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export async function isLoginIpRateLimited(redis: Redis, ip: string): Promise<boolean> {
+  const current = Number((await redis.get(`login_rl:${ip}`)) ?? 0);
+  return current >= LOGIN_RATE_LIMIT_MAX;
+}
+
+export async function recordFailedLoginAttempt(redis: Redis, ip: string): Promise<number> {
+  const rlKey = `login_rl:${ip}`;
+  const count = await redis.incr(rlKey);
+  const ttl = count === 1 ? -1 : await redis.ttl(rlKey);
+  if (count === 1 || ttl === -1) {
+    await redis.expire(rlKey, LOGIN_RATE_LIMIT_WINDOW_SECONDS);
+  }
+  return count;
+}
+
+export async function clearLoginRateLimit(redis: Redis, ip: string): Promise<void> {
+  if (typeof redis.del === "function") {
+    await redis.del(`login_rl:${ip}`);
   }
 }
 

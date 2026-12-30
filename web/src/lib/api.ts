@@ -146,14 +146,25 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const adminApi = {
+  authConfig: () => request<{ totp_required: boolean }>("/api/admin/auth/config"),
   authMe: () => request<AdminAuthStatus>("/api/admin/auth/me"),
-  authLogin: (payload: { username: string; password: string; remember_me?: boolean }) =>
+  authLogin: (payload: {
+    username: string;
+    password: string;
+    remember_me?: boolean;
+    totp_code?: string;
+  }) =>
     request<AdminAuthStatus>("/api/admin/auth/login", {
       method: "POST",
       body: JSON.stringify(payload)
     }),
   authLogout: () =>
     request<{ authenticated: boolean }>("/api/admin/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({})
+    }),
+  authLogoutAll: () =>
+    request<{ authenticated: boolean; revoked_all: boolean }>("/api/admin/auth/logout-all", {
       method: "POST",
       body: JSON.stringify({})
     }),

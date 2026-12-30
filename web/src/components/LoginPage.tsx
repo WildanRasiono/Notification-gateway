@@ -19,6 +19,8 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
+  const [totpRequired, setTotpRequired] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,10 +30,21 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
     localStorage.setItem("ng-theme", theme);
   }, [theme]);
 
+  useEffect(() => {
+    adminApi
+      .authConfig()
+      .then((cfg) => setTotpRequired(Boolean(cfg.totp_required)))
+      .catch(() => setTotpRequired(false));
+  }, []);
+
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!username.trim() || !password) {
       setError("Username dan password wajib diisi.");
+      return;
+    }
+    if (totpRequired && !/^\d{6}$/.test(totpCode.trim())) {
+      setError("Masukkan kode 2FA 6 digit dari aplikasi Authenticator.");
       return;
     }
 
@@ -41,7 +54,8 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
       const res = await adminApi.authLogin({
         username: username.trim(),
         password,
-        remember_me: rememberMe
+        remember_me: rememberMe,
+        ...(totpRequired ? { totp_code: totpCode.trim() } : {})
       });
       onLoginSuccess(res);
     } catch (err) {
@@ -136,6 +150,30 @@ export function LoginPage({ onLoginSuccess }: LoginPageProps) {
                 className="min-h-11 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 text-sm text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
               />
             </div>
+
+            {totpRequired && (
+              <div>
+                <label
+                  htmlFor="login-totp"
+                  className="mb-1.5 block text-sm font-medium text-[var(--ink)]"
+                >
+                  Kode 2FA (Authenticator)
+                </label>
+                <input
+                  id="login-totp"
+                  name="totp_code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={totpCode}
+                  onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="123456"
+                  className="min-h-11 w-full rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3.5 font-mono text-sm tracking-widest text-[var(--ink)] placeholder:text-[var(--ink-muted)]"
+                />
+              </div>
+            )}
 
             <label
               htmlFor="login-remember"

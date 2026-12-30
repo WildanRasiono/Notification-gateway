@@ -13,6 +13,11 @@ const envSchema = z.object({
 
   ADMIN_BASIC_USER: z.string().min(1).default("admin"),
   ADMIN_BASIC_PASS: z.string().min(8, "ADMIN_BASIC_PASS minimal 8 karakter"),
+  ADMIN_ALLOW_BASIC_AUTH: z
+    .string()
+    .transform((v) => v !== "false")
+    .default("true"),
+  ADMIN_TOTP_SECRET: z.string().trim().default(""),
   ADMIN_ALERT_EMAIL: z.string().email().optional().or(z.literal("")),
 
   WAHA_BASE_URL: z.string().url().default("http://waha:3000"),

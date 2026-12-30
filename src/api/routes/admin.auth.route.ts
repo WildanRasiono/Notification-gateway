@@ -5,18 +5,24 @@ import { getEnv } from "../../config/env";
 import { getRedisConnection } from "../../db/redis";
 import {
   ADMIN_SESSION_COOKIE,
+  clearLoginRateLimit,
   createAdminSessionToken,
+  isAdminSessionRevoked,
+  isLoginIpRateLimited,
   parseCookieHeader,
+  recordFailedLoginAttempt,
+  revokeAdminSession,
+  revokeAllAdminSessions,
   verifyAdminSessionToken
 } from "../../core/services/admin-session.service";
-
-const LOGIN_RATE_LIMIT_MAX = 10;
-const LOGIN_RATE_LIMIT_WINDOW_SECONDS = 900;
+import { verifyTotpCode } from "../../core/services/totp.service";
+import { adminBasicAuthMiddleware } from "../middlewares/basic-auth.middleware";
 
 const loginSchema = z.object({
   username: z.string().min(1, "Username wajib diisi"),
   password: z.string().min(1, "Password wajib diisi"),
-  remember_me: z.boolean().optional()
+  remember_me: z.boolean().optional(),
+  totp_code: z.string().trim().optional()
 });
 
 function safeEqual(a: string, b: string): boolean {
@@ -46,6 +52,13 @@ function buildSessionCookieHeader(
 }
 
 export async function registerAdminAuthRoutes(app: FastifyInstance): Promise<void> {
+  app.get("/api/admin/auth/config", async (_request, reply) => {
+    const env = getEnv();
+    return reply.code(200).send({
+      totp_required: Boolean(env.ADMIN_TOTP_SECRET)
+    });
+  });
+
   app.post("/api/admin/auth/login", async (request, reply) => {
     const parsed = loginSchema.safeParse(request.body);
     if (!parsed.success) {
@@ -58,10 +71,7 @@ export async function registerAdminAuthRoutes(app: FastifyInstance): Promise<voi
     }
 
     const redis = getRedisConnection();
-    const rlKey = `login_rl:${request.ip}`;
-    const currentAttempts = Number((await redis.get(rlKey)) ?? 0);
-
-    if (currentAttempts >= LOGIN_RATE_LIMIT_MAX) {
+    if (await isLoginIpRateLimited(redis, request.ip)) {
       return reply.code(429).send({
         error: {
           code: "TOO_MANY_REQUESTS",
@@ -75,11 +85,7 @@ export async function registerAdminAuthRoutes(app: FastifyInstance): Promise<voi
     const passOk = safeEqual(parsed.data.password, env.ADMIN_BASIC_PASS);
 
     if (!userOk || !passOk) {
-      const count = await redis.incr(rlKey);
-      const ttl = count === 1 ? -1 : await redis.ttl(rlKey);
-      if (count === 1 || ttl === -1) {
-        await redis.expire(rlKey, LOGIN_RATE_LIMIT_WINDOW_SECONDS);
-      }
+      await recordFailedLoginAttempt(redis, request.ip);
       return reply.code(401).send({
         error: {
           code: "ADMIN_AUTH_INVALID",
@@ -88,7 +94,20 @@ export async function registerAdminAuthRoutes(app: FastifyInstance): Promise<voi
       });
     }
 
-    await redis.del(rlKey);
+    if (env.ADMIN_TOTP_SECRET) {
+      const code = parsed.data.totp_code ?? "";
+      if (!verifyTotpCode(env.ADMIN_TOTP_SECRET, code)) {
+        await recordFailedLoginAttempt(redis, request.ip);
+        return reply.code(401).send({
+          error: {
+            code: "ADMIN_TOTP_INVALID",
+            message: "Kode 2FA (TOTP 6 digit) tidak valid atau kedaluwarsa."
+          }
+        });
+      }
+    }
+
+    await clearLoginRateLimit(redis, request.ip);
 
     const { token, maxAgeSeconds } = createAdminSessionToken(
       env.ADMIN_BASIC_USER,
@@ -103,17 +122,39 @@ export async function registerAdminAuthRoutes(app: FastifyInstance): Promise<voi
   });
 
   app.post("/api/admin/auth/logout", async (request, reply) => {
+    const sessionToken = parseCookieHeader(request.headers.cookie, ADMIN_SESSION_COOKIE);
+    if (sessionToken) {
+      const session = verifyAdminSessionToken(sessionToken);
+      if (session) {
+        await revokeAdminSession(getRedisConnection(), session.jti, session.exp);
+      }
+    }
     reply.header("Set-Cookie", buildSessionCookieHeader(request, "", 0));
     return reply.code(200).send({ authenticated: false });
   });
 
+  app.post(
+    "/api/admin/auth/logout-all",
+    { preHandler: [adminBasicAuthMiddleware] },
+    async (request, reply) => {
+      await revokeAllAdminSessions(getRedisConnection());
+      reply.header("Set-Cookie", buildSessionCookieHeader(request, "", 0));
+      return reply.code(200).send({ authenticated: false, revoked_all: true });
+    }
+  );
+
   app.get("/api/admin/auth/me", async (request, reply) => {
     const env = getEnv();
+    const redis = getRedisConnection();
 
     const sessionToken = parseCookieHeader(request.headers.cookie, ADMIN_SESSION_COOKIE);
     if (sessionToken) {
       const session = verifyAdminSessionToken(sessionToken);
-      if (session && safeEqual(session.username, env.ADMIN_BASIC_USER)) {
+      if (
+        session &&
+        safeEqual(session.username, env.ADMIN_BASIC_USER) &&
+        !(await isAdminSessionRevoked(redis, session))
+      ) {
         return reply.code(200).send({
           authenticated: true,
           username: session.username
@@ -122,19 +163,29 @@ export async function registerAdminAuthRoutes(app: FastifyInstance): Promise<voi
     }
 
     const authHeader = request.headers.authorization;
-    if (authHeader && authHeader.startsWith("Basic ")) {
+    if (env.ADMIN_ALLOW_BASIC_AUTH && authHeader && authHeader.startsWith("Basic ")) {
+      if (await isLoginIpRateLimited(redis, request.ip)) {
+        return reply.code(429).send({
+          error: {
+            code: "TOO_MANY_REQUESTS",
+            message: "Terlalu banyak percobaan autentikasi gagal. Coba lagi dalam 15 menit."
+          }
+        });
+      }
       const decoded = Buffer.from(authHeader.slice(6), "base64").toString("utf8");
       const separatorIndex = decoded.indexOf(":");
       if (separatorIndex !== -1) {
         const user = decoded.slice(0, separatorIndex);
         const pass = decoded.slice(separatorIndex + 1);
         if (safeEqual(user, env.ADMIN_BASIC_USER) && safeEqual(pass, env.ADMIN_BASIC_PASS)) {
+          await clearLoginRateLimit(redis, request.ip);
           return reply.code(200).send({
             authenticated: true,
             username: env.ADMIN_BASIC_USER
           });
         }
       }
+      await recordFailedLoginAttempt(redis, request.ip);
     }
 
     return reply.code(401).send({

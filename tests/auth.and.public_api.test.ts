@@ -8,7 +8,11 @@ const mockRateCounters = new Map<string, number>();
 
 vi.mock("../src/db/redis", () => ({
   getRedisConnection: () => ({
-    get: vi.fn(async (k: string) => mockRedisStore.get(k) ?? null),
+    get: vi.fn(async (k: string) => {
+      if (mockRedisStore.has(k)) return mockRedisStore.get(k)!;
+      if (mockRateCounters.has(k)) return String(mockRateCounters.get(k)!);
+      return null;
+    }),
     set: vi.fn(async (k: string, v: string) => {
       mockRedisStore.set(k, v);
       return "OK";
@@ -403,6 +407,52 @@ describe("Admin Session Token & Auth/Public API Integration", () => {
       expect(body.results[0].priority).toBe("high");
       expect(body.results[1].ok).toBe(false);
       expect(body.results[1].error.code).toBe("INVALID_PHONE_NUMBER");
+    });
+
+    it("revokes session token server-side on logout and rate-limits failed Basic Auth", async () => {
+      const { token } = createAdminSessionToken("admin", false);
+      const cookie = `${ADMIN_SESSION_COOKIE}=${encodeURIComponent(token)}`;
+
+      const beforeLogout = await app.inject({
+        method: "GET",
+        url: "/api/admin/auth/me",
+        headers: { cookie }
+      });
+      expect(beforeLogout.statusCode).toBe(200);
+
+      const logoutRes = await app.inject({
+        method: "POST",
+        url: "/api/admin/auth/logout",
+        headers: { cookie }
+      });
+      expect(logoutRes.statusCode).toBe(200);
+
+      // Reusing stolen/old cookie after logout must be rejected (401)
+      const afterLogout = await app.inject({
+        method: "GET",
+        url: "/api/admin/auth/me",
+        headers: { cookie }
+      });
+      expect(afterLogout.statusCode).toBe(401);
+
+      // Brute-forcing Authorization: Basic must hit 429 after 10 failures
+      const badBasic = "Basic " + Buffer.from("admin:wrongpassword").toString("base64");
+      for (let i = 0; i < 10; i++) {
+        const failRes = await app.inject({
+          method: "GET",
+          url: "/api/admin/projects",
+          headers: { authorization: badBasic }
+        });
+        expect(failRes.statusCode).toBe(401);
+      }
+
+      const lockedRes = await app.inject({
+        method: "GET",
+        url: "/api/admin/projects",
+        headers: { authorization: badBasic }
+      });
+      expect(lockedRes.statusCode).toBe(429);
+      expect(lockedRes.json().error.code).toBe("TOO_MANY_REQUESTS");
     });
   });
 });

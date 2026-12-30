@@ -1,9 +1,14 @@
 import crypto from "crypto";
 import { FastifyReply, FastifyRequest } from "fastify";
 import { getEnv } from "../../config/env";
+import { getRedisConnection } from "../../db/redis";
 import {
   ADMIN_SESSION_COOKIE,
+  clearLoginRateLimit,
+  isAdminSessionRevoked,
+  isLoginIpRateLimited,
   parseCookieHeader,
+  recordFailedLoginAttempt,
   verifyAdminSessionToken
 } from "../../core/services/admin-session.service";
 
@@ -51,11 +56,16 @@ export async function adminBasicAuthMiddleware(
   reply: FastifyReply
 ): Promise<void> {
   const env = getEnv();
+  const redis = getRedisConnection();
 
   const sessionToken = parseCookieHeader(request.headers.cookie, ADMIN_SESSION_COOKIE);
   if (sessionToken) {
     const session = verifyAdminSessionToken(sessionToken);
-    if (session && safeEqual(session.username, env.ADMIN_BASIC_USER)) {
+    if (
+      session &&
+      safeEqual(session.username, env.ADMIN_BASIC_USER) &&
+      !(await isAdminSessionRevoked(redis, session))
+    ) {
       if (MUTATING_METHODS.has(request.method.toUpperCase()) && !isSameOriginAllowed(request)) {
         return reply.code(403).send({
           error: {
@@ -69,16 +79,28 @@ export async function adminBasicAuthMiddleware(
   }
 
   const authHeader = request.headers.authorization;
-  if (authHeader && authHeader.startsWith("Basic ")) {
+  if (env.ADMIN_ALLOW_BASIC_AUTH && authHeader && authHeader.startsWith("Basic ")) {
+    if (await isLoginIpRateLimited(redis, request.ip)) {
+      return reply.code(429).send({
+        error: {
+          code: "TOO_MANY_REQUESTS",
+          message: "Terlalu banyak percobaan autentikasi gagal. Coba lagi dalam 15 menit."
+        }
+      });
+    }
+
     const decoded = Buffer.from(authHeader.slice(6), "base64").toString("utf8");
     const separatorIndex = decoded.indexOf(":");
     if (separatorIndex !== -1) {
       const user = decoded.slice(0, separatorIndex);
       const pass = decoded.slice(separatorIndex + 1);
       if (safeEqual(user, env.ADMIN_BASIC_USER) && safeEqual(pass, env.ADMIN_BASIC_PASS)) {
+        await clearLoginRateLimit(redis, request.ip);
         return;
       }
     }
+
+    await recordFailedLoginAttempt(redis, request.ip);
   }
 
   const isHtmlNavigation =

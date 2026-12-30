@@ -197,6 +197,20 @@ export default function App() {
     }
   };
 
+  const handleLogoutAll = async () => {
+    if (!window.confirm("Cabut semua sesi admin yang aktif di seluruh perangkat?")) return;
+    setLoggingOut(true);
+    try {
+      await adminApi.authLogoutAll();
+    } catch {
+      // Tetap bersihkan sesi lokal
+    } finally {
+      setLoggingOut(false);
+      setAuthUser(null);
+      setMobileNavOpen(false);
+    }
+  };
+
   if (authChecking) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bg)] px-4 text-[var(--ink)]">
@@ -314,6 +328,14 @@ export default function App() {
         >
           <span>{loggingOut ? "Keluar..." : "Logout"}</span>
           <span className="font-mono text-xs text-[var(--err-ink)]">{authUser.username}</span>
+        </button>
+        <button
+          type="button"
+          disabled={loggingOut}
+          onClick={() => void handleLogoutAll()}
+          className="flex min-h-11 w-full items-center justify-center rounded-md border border-[var(--border-strong)] bg-[var(--surface)] px-3 py-1.5 text-xs font-medium text-[var(--ink-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--ink)] disabled:opacity-50"
+        >
+          Logout Semua Perangkat
         </button>
       </div>
     </div>
